@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geoeda"
+version = "1.0.0"
+description = "Análise exploratória de dados de sondagem e validação do banco para estimativa de recursos minerais"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.22", "pandas>=1.5", "scipy>=1.8", "matplotlib>=3.5", "openpyxl>=3.0"]
+
+[project.optional-dependencies]
+docx = ["python-docx>=0.8"]
+test = ["pytest>=7"]
+
+[tool.setuptools.packages.find]
+include = ["geoeda*"]
+
+[tool.setuptools.package-data]
+geoeda = ["data/*.csv"]

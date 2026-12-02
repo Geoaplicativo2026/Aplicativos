@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1B3A5C">
+<title>GeoEDA · Análise exploratória e validação de dados para estimativa</title>
+<meta name="description" content="Análise exploratória completa de bancos de sondagem e validação dos dados antes da estimativa de recursos. Roda no navegador, sem instalar nada.">
+<link rel="stylesheet" href="css/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231B3A5C'/%3E%3Cpath d='M6 24 L12 14 L17 19 L26 8' stroke='%23fff' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <div class="brand">GeoEDA</div>
+    <div class="sub">Análise exploratória e validação do banco de sondagem para estimativa de recursos</div>
+  </div>
+  <nav>
+    <a href="https://colab.research.google.com/github/Geoaplicativo2026/Aplicativos/blob/gh-pages/geoeda/notebooks/GeoEDA_Colab.ipynb" target="_blank" rel="noopener">Abrir no Colab</a>
+    <a href="https://github.com/Geoaplicativo2026/Aplicativos/tree/gh-pages/geoeda" target="_blank" rel="noopener">Código no GitHub</a>
+    <a href="#ajuda" id="lnk-help">Formato dos dados</a>
+  </nav>
+</header>
+
+<main>
+  <section class="card" id="card-data">
+    <div class="card-head"><span class="step">1</span><h2>Dados</h2>
+      <span class="muted small">Os dados ficam no seu navegador. Nada é enviado para servidor.</span></div>
+    <div class="row" style="align-items:stretch">
+      <label class="drop" id="drop" style="flex:1;min-width:240px">
+        <input type="file" id="file" accept=".csv,.txt,.xlsx,.xls,.xlsm">
+        <div><strong>Arraste o arquivo aqui</strong> ou toque para escolher</div>
+        <div class="muted small">CSV, TXT (separador , ; ou tab, vírgula decimal aceita) ou Excel</div>
+      </label>
+      <div style="display:flex;flex-direction:column;gap:8px;justify-content:center">
+        <button class="btn" id="btn-sample">Usar banco de exemplo (QF sintético)</button>
+        <span class="muted small" style="max-width:260px">178 furos, 10.831 amostras, com erros plantados para testar o checklist.</span>
+      </div>
+    </div>
+    <div id="file-info" class="muted small" style="margin-top:10px"></div>
+    <div id="sheet-pick" class="row hidden" style="margin-top:8px"><label class="f">Planilha<select id="sheet"></select></label></div>
+    <div id="preview" class="tbl-wrap preview hidden"></div>
+  </section>
+
+  <section class="card hidden" id="card-map">
+    <div class="card-head"><span class="step">2</span><h2>Colunas e parâmetros</h2>
+      <span class="muted small">Detecção automática pelos nomes. Confira antes de rodar.</span></div>
+    <div class="grid-map" id="map-grid"></div>
+    <div style="margin-top:12px"><span class="muted small" style="font-weight:600">Variáveis a analisar</span><div class="chips" id="var-chips"></div></div>
+    <details class="adv">
+      <summary>Parâmetros avançados</summary>
+      <div class="grid-map" style="margin-top:10px" id="adv-grid"></div>
+      <p class="muted small">Campos vazios usam o valor automático: comprimento do composto = moda das amostras; lag = metade do espaçamento mediano entre furos.</p>
+    </details>
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary" id="btn-run">Rodar análise</button>
+      <span id="run-time" class="muted small"></span>
+    </div>
+    <div class="progress" id="progress"><div></div></div>
+    <div class="progress-msg" id="progress-msg"></div>
+  </section>
+
+  <section id="results" class="hidden">
+    <div class="verdict" id="verdict"></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="exports">
+      <button class="btn primary sm" id="exp-report">Relatório HTML (imprimível em PDF)</button>
+      <button class="btn sm" id="exp-xlsx">Planilha Excel</button>
+      <button class="btn sm" id="exp-comp">CSV de compostos</button>
+      <button class="btn sm" id="exp-clean">CSV do banco validado</button>
+      <button class="btn sm" id="exp-json">JSON completo</button>
+    </div>
+    <div class="tabs" id="tabs"></div>
+    <div id="panes"></div>
+  </section>
+
+  <section class="card hidden" id="ajuda">
+    <h2>Formato dos dados</h2>
+    <p>Uma linha por amostra, já com desurvey: coordenadas X, Y, Z do centro do intervalo. Colunas reconhecidas automaticamente (sem acento, sem diferenciar maiúsculas):</p>
+    <div class="tbl-wrap"><table>
+      <tr><th>Função</th><th>Nomes aceitos</th></tr>
+      <tr><td>Furo</td><td>HOLEID, BHID, FURO, DHID, HOLE, ID</td></tr>
+      <tr><td>X / Y / Z</td><td>X, MIDX, EAST, LESTE · Y, MIDY, NORTH, NORTE · Z, MIDZ, COTA, RL, ELEV</td></tr>
+      <tr><td>De / Até</td><td>FROM, DE, INICIO · TO, ATE, A, FIM</td></tr>
+      <tr><td>Domínio</td><td>DOMINIO, DOMAIN, ZONA (sem ela, usa LITO)</td></tr>
+      <tr><td>Teores</td><td>FE, SIO2, AL2O3, P, MN, PPC, LOI, TIO2, CAO, MGO e qualquer coluna numérica</td></tr>
+    </table></div>
+    <p>Códigos -99, -999 e similares viram ausente. Valores negativos pequenos (ex. -0,005) e texto como &lt;0,01 são tratados como abaixo do limite de detecção e substituídos por LD/2.</p>
+  </section>
+</main>
+<footer>GeoEDA 1.0 · mesmo motor de cálculo no navegador e no pacote Python (Colab) · <a href="https://github.com/Geoaplicativo2026/Aplicativos/tree/gh-pages/geoeda">documentação</a></footer>
+<div class="toast" id="toast"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
