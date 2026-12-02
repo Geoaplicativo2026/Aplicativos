@@ -10,7 +10,12 @@ nb = json.loads(nb_path.read_text(encoding="utf-8"))
 work = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 work.mkdir(parents=True, exist_ok=True)
 os.chdir(work)
-ns = {}
+try:
+    from IPython.display import display
+except ImportError:
+    display = print
+
+ns = {"display": display}
 for i, cell in enumerate(c for c in nb["cells"] if c["cell_type"] == "code"):
     src = "".join(cell["source"])
     src = "\n".join(l for l in src.splitlines() if not l.strip().startswith(("!", "%")))
