@@ -125,18 +125,19 @@ def fit_spherical(h, g, n, nugget=None, amin=None, amax=None, ngrid=150):
     for a in np.linspace(amin, amax, ngrid):
         s = sph(h, a)
         if nugget is None:
-            A = np.array([[w.sum(), (w * s).sum()], [(w * s).sum(), (w * s * s).sum()]])
-            b = np.array([(w * g).sum(), (w * s * g).sum()])
-            det = np.linalg.det(A)
-            if abs(det) < 1e-12:
+            a11, a12, a22 = w.sum(), (w * s).sum(), (w * s * s).sum()
+            b1, b2 = (w * g).sum(), (w * s * g).sum()
+            det = a11 * a22 - a12 * a12
+            if abs(det) <= 1e-10 * a11 * a22:  # todos os lags no patamar: sistema degenerado
                 continue
-            c0, c = np.linalg.solve(A, b)
+            c0 = (b1 * a22 - a12 * b2) / det
+            c = (a11 * b2 - a12 * b1) / det
             if c0 < 0:
                 c0 = 0.0
-                c = (w * s * g).sum() / (w * s * s).sum()
+                c = b2 / a22
             if c < 0:
                 c = 0.0
-                c0 = (w * g).sum() / w.sum()
+                c0 = b1 / a11
         else:
             c0 = nugget
             den = (w * s * s).sum()

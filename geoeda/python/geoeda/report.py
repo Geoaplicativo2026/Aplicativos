@@ -9,7 +9,7 @@ import math
 import matplotlib.pyplot as plt
 
 from . import plots
-from .core import ATENCAO, CRITICO, OK, _f
+from .core import ATENCAO, CRITICO, OK, _f, _pl
 
 STATUS_CLASS = {OK: "ok", ATENCAO: "warn", CRITICO: "crit"}
 VERDICT_CLASS = {"APTO": "ok", "APTO COM RESSALVAS": "warn", "NÃO APTO": "crit"}
@@ -27,7 +27,7 @@ def _png(fig, dpi=160):
 def recommendations(eda):
     R = eda.results
     rec = []
-    crit = [c for c in R["checks"] if c["status"] == CRITICO and c["categoria"] == "Banco"]
+    crit = [c for c in R["checks"] if c["status"] == CRITICO and c["categoria"] in ("Furos", "Banco")]
     if crit:
         rec.append("Corrigir no banco de origem, antes de qualquer estimativa: "
                    + "; ".join(c["item"] + " (" + c["detalhe"].rstrip(".") + ")" for c in crit) + ".")
@@ -200,6 +200,20 @@ def write_html(eda, path):
             [[r["variable"], r["missing"], _f(r["missing_pct"], 2), s["sentinels"], s["below_ld"], s["other_negative"]]
              for r, s in zip(R["missing"], R["sentinels"])], "Valores ausentes e códigos especiais por variável.",
             num_cols=(1, 2, 3, 4, 5))
+    dh = getattr(eda, "dh", None)
+    if dh:
+        H.add("<h3>Tabelas de furos</h3>")
+        H.table(["Tabela", "Registros", "Observação"],
+                [["Collar", dh["n_collar"], f"{_pl(len(dh['dup_collar']), 'furo repetido', 'furos repetidos')}, {len(dh['collar_no_assay'])} sem assay"],
+                 ["Survey", dh["n_survey"], f"{_pl(len(dh['no_survey']), 'furo', 'furos')} sem survey, {_pl(len(dh['doglegs']), 'dogleg', 'doglegs')} acima do limite"],
+                 ["Litologia", dh.get("n_litho", 0), (lambda q: f"{_pl(q['overlaps'], 'sobreposição', 'sobreposições')}, {_pl(q['gaps'], 'lacuna', 'lacunas')}")(dh["litho_qc"]) if dh.get("litho_qc") else "não carregada"],
+                 ["Assay", R["n_rows"] + dh["n_orphan_assay_rows"], f"{_pl(dh['n_orphan_assay_rows'], 'amostra', 'amostras')} de furos fora do collar"]],
+                "Resumo das tabelas de entrada. Desurvey por mínima curvatura; litologia atribuída pela maior sobreposição.", num_cols=(1,))
+        codes = dh["litho_codes"]
+        H.table(["Litologia", "Domínio", "Amostras"],
+                [[k, dh["domain_map"].get(k, k), n] for k, n in sorted(codes.items(), key=lambda kv: -kv[1])],
+                "Conversão de litologia em domínio. SEM_LITO e códigos marcados com - ficam fora da análise.", num_cols=(2,))
+        H.fig(_png(plots.traces(eda)), "Bocas e traços dos furos em planta.")
     iv = R["intervals"]
     if iv:
         H.p(f"Foram encontrados {iv['invalid']} intervalos com FROM >= TO, {iv['overlaps']} sobreposições e "
@@ -423,6 +437,11 @@ def write_docx(eda, path):
         doc.add_paragraph(r, style="List Number")
 
     doc.add_heading("3. Banco de dados e consistência", 1)
+    dh = getattr(eda, "dh", None)
+    if dh:
+        table(["Litologia", "Domínio", "Amostras"],
+              [[k, dh["domain_map"].get(k, k), n] for k, n in sorted(dh["litho_codes"].items(), key=lambda kv: -kv[1])])
+        figure(_png(plots.traces(eda)), "Bocas e traços dos furos em planta.", 14)
     table(["Variável", "Ausentes", "% ausente", "Códigos sem dado", "Abaixo do LD"],
           [[r["variable"], r["missing"], _f(r["missing_pct"], 2), s["sentinels"], s["below_ld"]]
            for r, s in zip(R["missing"], R["sentinels"])])

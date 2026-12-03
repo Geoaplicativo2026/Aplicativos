@@ -62,6 +62,7 @@ export const DEFAULTS = {
   trend_r2_warn: 0.5,
   trend_change_warn: 15.0,
   seed: 12345,
+  exclude_domains: ["SEM_LITO", "-"],
 };
 
 export const OK = "OK", ATENCAO = "ATENÇÃO", CRITICO = "CRÍTICO";
@@ -363,7 +364,7 @@ function closure(rows, variables, factors, rng, domain) {
   const by_domain = {};
   for (const [d, b] of Object.entries(byDom)) by_domain[d] = { n: b.n, pct_out: 100 * b.out / b.n, mean: b.s / b.n };
   return { by_domain, variables: present, n_valid: nval, n_out: nout, pct_out: nval ? 100 * nout / nval : 0,
-    mean_total: nval ? s / nval : NaN, total, range: rng };
+    mean_total: nval ? s / nval : NaN, total, range: rng, row_domain: domain ? rows.map((r) => domStr(r[domain])) : null };
 }
 
 function duplicateCoordinates(rows, x, y, z, variables) {
@@ -733,7 +734,7 @@ export function fitSpherical(hIn, gIn, nIn, nugget = null, ngrid = 150) {
       let A11 = 0, A12 = 0, A22 = 0, b1 = 0, b2 = 0;
       for (let i = 0; i < h.length; i++) { A11 += w[i]; A12 += w[i] * s[i]; A22 += w[i] * s[i] * s[i]; b1 += w[i] * g[i]; b2 += w[i] * s[i] * g[i]; }
       const det = A11 * A22 - A12 * A12;
-      if (Math.abs(det) < 1e-12) continue;
+      if (Math.abs(det) <= 1e-10 * A11 * A22) continue; // todos os lags no patamar: sistema degenerado
       c0 = (b1 * A22 - A12 * b2) / det; c = (A11 * b2 - A12 * b1) / det;
       if (c0 < 0) { c0 = 0; c = b2 / A22; }
       if (c < 0) { c = 0; c0 = b1 / A11; }
@@ -750,7 +751,7 @@ export function fitSpherical(hIn, gIn, nIn, nugget = null, ngrid = 150) {
 }
 
 // ------------------------------------------------------------------ orquestração
-export function runEDA(rowsIn, mappingIn, cfgIn = {}, progress = () => {}) {
+export function runEDA(rowsIn, mappingIn, cfgIn = {}, progress = () => {}, dh = null) {
   const cfg = { ...DEFAULTS, ...cfgIn };
   const say = (m, p) => progress(m, p);
   const m = { ...mappingIn };
@@ -785,7 +786,12 @@ export function runEDA(rowsIn, mappingIn, cfgIn = {}, progress = () => {}) {
   const clean = rows.filter((_, i) => !drop.has(i)).map((r) => ({ ...r }));
   for (const rr of R.ranges) for (const r of clean) { const x = r[rr.variable]; if (isNum(x) && (x < rr.min_allowed || x > rr.max_allowed)) r[rr.variable] = NaN; }
   for (const r of clean) r[domCol] = m.domain ? domStr(r[domCol]) : "TODOS";
+  const excl = new Set((cfg.exclude_domains || []).map(String));
+  const before = clean.length;
+  for (let i = clean.length - 1; i >= 0; i--) if (excl.has(clean[i][domCol])) clean.splice(i, 1);
+  R.n_excluded_domain = before - clean.length;
   R.n_removed = drop.size;
+  if (dh) R.drillhole = dh;
 
   if (R.lengths) {
     const within = {};
@@ -911,7 +917,7 @@ export function runEDA(rowsIn, mappingIn, cfgIn = {}, progress = () => {}) {
 
   say("Checklist de validação", 97);
   const ctx = { R, cfg, m, variables, primary };
-  R.checks = buildChecks(ctx);
+  R.checks = [...(dh ? drillholeChecks(dh) : []), ...buildChecks(ctx)];
   R.verdict = verdict(R.checks);
   R.recommendations = recommendations(ctx);
   R.variables = variables; R.primary = primary;
@@ -1073,7 +1079,7 @@ function verdict(C) {
 
 function recommendations({ R, cfg, primary }) {
   const rec = [];
-  const crit = R.checks.filter((c) => c.status === CRITICO && c.categoria === "Banco");
+  const crit = R.checks.filter((c) => c.status === CRITICO && (c.categoria === "Furos" || c.categoria === "Banco"));
   if (crit.length) rec.push("Corrigir no banco de origem, antes de qualquer estimativa: " + crit.map((c) => `${c.item} (${c.detalhe.replace(/\.$/, "")})`).join("; ") + ".");
   if (R.composite) {
     const okc = R.composite.conservation.every((c) => !isNum(c.diff_pct) || Math.abs(c.diff_pct) <= cfg.metal_conservation_tol);
@@ -1104,4 +1110,287 @@ function recommendations({ R, cfg, primary }) {
   if (tr) rec.push(tr.detalhe + " " + tr.recomendacao);
   if (R.checks.find((c) => c.item === "Fechamento químico" && c.status !== OK)) rec.push("Investigar o fechamento químico por lote de laboratório e por litologia antes de usar SiO2 calculado por diferença.");
   return rec;
+}
+
+// ============================================================ quatro tabelas
+// Collar, Survey, Litologia e Assay -> tabela de amostras desurveyada (porte de drillhole.py).
+
+export const TABLE_ALIASES = {
+  collar: {
+    hole: ALIASES.hole,
+    x: ["X", "EAST", "EASTING", "LESTE", "ESTE", "COORD_X", "XCOLLAR", "X_COLLAR"],
+    y: ["Y", "NORTH", "NORTHING", "NORTE", "COORD_Y", "YCOLLAR", "Y_COLLAR"],
+    z: ["Z", "ELEV", "ELEVATION", "COTA", "RL", "COORD_Z", "ZCOLLAR", "Z_COLLAR"],
+    depth: ["DEPTH", "MAXDEPTH", "MAX_DEPTH", "EOH", "PROF", "PROFUNDIDADE", "PROF_FINAL", "COMPRIMENTO", "LENGTH", "TD"],
+    azimuth: ["AZIMUTH", "AZIMUTE", "AZI", "AZ", "BRG", "BEARING", "RUMO"],
+    dip: ["DIP", "MERGULHO", "INCL", "INCLINACAO", "INCLINATION", "MERG"],
+  },
+  survey: {
+    hole: ALIASES.hole,
+    depth: ["DEPTH", "AT", "PROF", "PROFUNDIDADE", "DISTANCE", "DIST", "MD", "SURVEY_DEPTH", "DE", "FROM"],
+    azimuth: ["AZIMUTH", "AZIMUTE", "AZI", "AZ", "BRG", "BEARING", "RUMO"],
+    dip: ["DIP", "MERGULHO", "INCL", "INCLINACAO", "INCLINATION", "MERG"],
+  },
+  litho: {
+    hole: ALIASES.hole, from: ALIASES.from, to: ALIASES.to,
+    litho: ["LITO", "LITOLOGIA", "LITH", "LITHO", "LITHOLOGY", "ROCK", "ROCHA", "LITOTIPO", "COD_LITO", "CODE", "GEOLOGIA"],
+  },
+  assay: { hole: ALIASES.hole, from: ALIASES.from, to: ALIASES.to },
+};
+
+export const SHEET_HINTS = {
+  collar: ["COLLAR", "BOCA", "CABECA", "HEADER", "FUROS"],
+  survey: ["SURVEY", "DESVIO", "SURV", "ORIENTACAO", "DOWNHOLE"],
+  litho: ["LITO", "LITH", "GEOL", "LOG", "DESCRICAO"],
+  assay: ["ASSAY", "ANALI", "TEOR", "QUIMIC", "AMOSTR", "SAMPLE"],
+};
+
+export const DH_DEFAULTS = { dogleg_warn: 5.0, eoh_tol: 0.05, contact_cross_frac: 0.9, contact_cross_warn: 5.0, twin_dist: 1.0 };
+
+export function detectTableColumns(headers, table) {
+  const normed = {}; headers.forEach((h) => { normed[normName(h)] = h; });
+  const out = {}; const used = new Set();
+  for (const [role, names] of Object.entries(TABLE_ALIASES[table])) {
+    for (const n of names) if (normed[n] !== undefined && !used.has(normed[n])) { out[role] = normed[n]; used.add(normed[n]); break; }
+  }
+  return out;
+}
+
+export function guessSheet(name) {
+  const n = normName(name);
+  for (const [t, hints] of Object.entries(SHEET_HINTS)) if (hints.some((h) => n.includes(h))) return t;
+  return null;
+}
+
+const D2R = Math.PI / 180;
+export function unitVector(az, dip) {
+  const a = az * D2R, d = -Math.abs(dip) * D2R;
+  return [Math.cos(d) * Math.sin(a), Math.cos(d) * Math.cos(a), Math.sin(d)];
+}
+function mcStep(t1, t2, L) {
+  const c = Math.max(-1, Math.min(1, t1[0] * t2[0] + t1[1] * t2[1] + t1[2] * t2[2]));
+  const b = Math.acos(c);
+  const rf = b < 1e-9 ? 1 : 2 / b * Math.tan(b / 2);
+  return [0, 1, 2].map((k) => (L / 2) * (t1[k] + t2[k]) * rf);
+}
+
+export class HolePath {
+  constructor(collar, depths, az, dip) {
+    let idx = depths.map((_, i) => i).sort((a, b) => (depths[a] - depths[b]) || (a - b));
+    let D = idx.map((i) => depths[i]), A = idx.map((i) => az[i]), P = idx.map((i) => dip[i]);
+    if (D[0] > 0) { D = [0, ...D]; A = [A[0], ...A]; P = [P[0], ...P]; }
+    this.D = D; this.T = D.map((_, i) => unitVector(A[i], P[i]));
+    this.P = [collar.slice()];
+    for (let i = 1; i < D.length; i++) { const s = mcStep(this.T[i - 1], this.T[i], D[i] - D[i - 1]); const q = this.P[i - 1]; this.P.push([q[0] + s[0], q[1] + s[1], q[2] + s[2]]); }
+    idx = null;
+  }
+  at(d) {
+    const { D, T, P } = this;
+    if (!Number.isFinite(d)) return [NaN, NaN, NaN];
+    if (d <= 0) return [0, 1, 2].map((k) => P[0][k] + d * T[0][k]);
+    let lo = 0, hi = D.length; while (lo < hi) { const m = (lo + hi) >> 1; if (D[m] <= d) lo = m + 1; else hi = m; }
+    const i = lo - 1, n = D.length;
+    if (i >= n - 1) return [0, 1, 2].map((k) => P[n - 1][k] + (d - D[n - 1]) * T[n - 1][k]);
+    const t = (d - D[i]) / (D[i + 1] - D[i]);
+    const v = [0, 1, 2].map((k) => (1 - t) * T[i][k] + t * T[i + 1][k]);
+    const nv = Math.hypot(v[0], v[1], v[2]);
+    const td = nv < 1e-12 ? T[i] : v.map((x) => x / nv);
+    const s = mcStep(T[i], td, d - D[i]);
+    return [0, 1, 2].map((k) => P[i][k] + s[k]);
+  }
+  doglegs() {
+    const out = [];
+    for (let i = 1; i < this.D.length; i++) {
+      const L = this.D[i] - this.D[i - 1]; if (L <= 0) continue;
+      const a = this.T[i - 1], b = this.T[i];
+      const c = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+      out.push([this.D[i], Math.acos(c) / D2R * 30 / L]);
+    }
+    return out;
+  }
+}
+
+function intervalsQC(list, tol = 0.01) { // list: [{H,F,T}]
+  let inv = 0; const valid = [];
+  list.forEach((r, i) => { if (!(r.T - r.F > 0)) inv++; else valid.push(i); });
+  valid.sort((a, b) => cmpHole(list[a].H, list[b].H) || (list[a].F - list[b].F) || (list[a].T - list[b].T) || (a - b));
+  let ov = 0, gaps = 0, glen = 0, k0 = 0;
+  while (k0 < valid.length) {
+    const h = list[valid[k0]].H; let k1 = k0; while (k1 < valid.length && list[valid[k1]].H === h) k1++;
+    let prev = list[valid[k0]].T;
+    for (let k = k0 + 1; k < k1; k++) { const r = list[valid[k]]; if (r.F < prev - tol) ov++; else if (r.F > prev + tol) { gaps++; glen += r.F - prev; } prev = Math.max(prev, r.T); }
+    k0 = k1;
+  }
+  return { invalid: inv, overlaps: ov, gaps, gap_length: glen };
+}
+
+const hidStr = (v) => (v === null || v === undefined || (typeof v === "number" && Number.isNaN(v)) ? "nan" : String(v).trim());
+const sortStr = (a) => [...a].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+
+export function buildSamples(tables, cols = {}, domainMap = {}, cfgIn = {}) {
+  const cfg = { ...DH_DEFAULTS, ...cfgIn };
+  const { collar, survey, litho, assay } = tables;
+  const hdr = (t) => (t && t.length ? Object.keys(t[0]) : []);
+  const cc = { ...detectTableColumns(hdr(collar), "collar"), ...(cols.collar || {}) };
+  const sc = survey ? { ...detectTableColumns(hdr(survey), "survey"), ...(cols.survey || {}) } : {};
+  const lc = litho ? { ...detectTableColumns(hdr(litho), "litho"), ...(cols.litho || {}) } : {};
+  const ac = { ...detectTableColumns(hdr(assay), "assay"), ...(cols.assay || {}) };
+  for (const r of ["hole", "x", "y", "z"]) if (!cc[r]) throw new Error(`Collar sem coluna de ${r}`);
+  for (const r of ["hole", "from", "to"]) if (!ac[r]) throw new Error(`Assay sem coluna de ${r}`);
+  const rep = { cols: { collar: cc, survey: sc, litho: lc, assay: ac } };
+
+  let co = collar.map((r) => ({ H: hidStr(r[cc.hole]), X: toNum(r[cc.x]), Y: toNum(r[cc.y]), Z: toNum(r[cc.z]),
+    DEPTH: cc.depth ? toNum(r[cc.depth]) : NaN, AZ: cc.azimuth ? toNum(r[cc.azimuth]) : NaN, DIP: cc.dip ? toNum(r[cc.dip]) : NaN }));
+  const seenC = new Set(), dupC = new Set();
+  for (const c of co) { if (seenC.has(c.H)) dupC.add(c.H); seenC.add(c.H); }
+  rep.n_collar = collar.length;
+  rep.dup_collar = sortStr([...dupC]);
+  rep.collar_no_xyz = sortStr(co.filter((c) => !(isNum(c.X) && isNum(c.Y) && isNum(c.Z))).map((c) => c.H));
+  const firstSeen = new Set();
+  co = co.filter((c) => { if (firstSeen.has(c.H)) return false; firstSeen.add(c.H); return true; }).filter((c) => isNum(c.X) && isNum(c.Y) && isNum(c.Z));
+
+  const asy = assay.map((r) => ({ r, H: hidStr(r[ac.hole]), F: toNum(r[ac.from]), T: toNum(r[ac.to]) }));
+  let lit = null;
+  if (litho && lc.litho) {
+    lit = litho.map((r) => { const raw = r[lc.litho]; const blank = raw === null || raw === undefined || raw === "" || (typeof raw === "number" && Number.isNaN(raw));
+      return { H: hidStr(r[lc.hole]), F: toNum(r[lc.from]), T: toNum(r[lc.to]), L: blank ? "SEM_LITO" : String(raw).trim() }; });
+    rep.litho_qc = intervalsQC(lit); rep.n_litho = lit.length;
+  }
+  const maxto = new Map();
+  const upd = (h, v) => { if (!isNum(v)) { if (!maxto.has(h)) maxto.set(h, NaN); return; } const o = maxto.get(h); maxto.set(h, isNum(o) ? Math.max(o, v) : v); };
+  asy.forEach((a) => upd(a.H, a.T)); if (lit) lit.forEach((l) => upd(l.H, l.T));
+  rep.collar_no_depth = cc.depth ? co.filter((c) => !isNum(c.DEPTH)).length : null;
+  co.forEach((c) => { c.EOH = isNum(c.DEPTH) ? c.DEPTH : (maxto.has(c.H) ? maxto.get(c.H) : NaN); });
+  const cset = new Set(co.map((c) => c.H));
+  const coBy = new Map(co.map((c) => [c.H, c]));
+
+  rep.orphan_assay = sortStr([...new Set(asy.map((a) => a.H))].filter((h) => !cset.has(h)));
+  rep.orphan_litho = lit ? sortStr([...new Set(lit.map((l) => l.H))].filter((h) => !cset.has(h))) : [];
+  let sv = null; rep.orphan_survey = [];
+  if (survey && sc.hole && sc.depth && sc.azimuth && sc.dip) {
+    const all = survey.map((r) => ({ H: hidStr(r[sc.hole]), D: toNum(r[sc.depth]), AZ: toNum(r[sc.azimuth]), DIP: toNum(r[sc.dip]) }));
+    const bad = (s) => s.AZ < 0 || s.AZ > 360 || Math.abs(s.DIP) > 90 || !isNum(s.D) || !isNum(s.AZ) || !isNum(s.DIP);
+    rep.survey_bad = all.filter(bad).length;
+    sv = all.filter((s) => !bad(s));
+    rep.orphan_survey = sortStr([...new Set(sv.map((s) => s.H))].filter((h) => !cset.has(h)));
+    rep.n_survey = survey.length;
+  } else { rep.survey_bad = 0; rep.n_survey = 0; }
+  const isOrphA = new Set(rep.orphan_assay);
+  rep.n_orphan_assay_rows = asy.filter((a) => isOrphA.has(a.H)).length;
+  const asyHoles = new Set(asy.map((a) => a.H));
+  rep.collar_no_assay = sortStr([...cset].filter((h) => !asyHoles.has(h)));
+
+  const svBy = new Map(); if (sv) for (const s of sv) { if (!svBy.has(s.H)) svBy.set(s.H, []); svBy.get(s.H).push(s); }
+  const paths = new Map(); const noS = [], deepS = [], doglegs = [];
+  for (const c of co) {
+    const g = svBy.get(c.H);
+    let p;
+    if (!g || !g.length) {
+      noS.push(c.H);
+      p = new HolePath([c.X, c.Y, c.Z], [0], [isNum(c.AZ) ? c.AZ : 0], [isNum(c.DIP) ? c.DIP : -90]);
+    } else {
+      p = new HolePath([c.X, c.Y, c.Z], g.map((s) => s.D), g.map((s) => s.AZ), g.map((s) => s.DIP));
+      if (isNum(c.EOH) && Math.max(...g.map((s) => s.D)) > c.EOH + cfg.eoh_tol) deepS.push(c.H);
+      for (const [dd, sev] of p.doglegs()) if (sev > cfg.dogleg_warn) doglegs.push({ hole: c.H, depth: dd, severity: sev });
+    }
+    paths.set(c.H, p);
+  }
+  rep.no_survey = sortStr(noS); rep.survey_beyond_eoh = sortStr(deepS); rep.doglegs = doglegs;
+
+  const use = asy.filter((a) => cset.has(a.H));
+  let beyond = 0; const beyondH = new Set();
+  for (const a of use) { const e = coBy.get(a.H).EOH; if (a.T > e + cfg.eoh_tol) { beyond++; beyondH.add(a.H); } }
+  rep.assay_beyond_eoh = beyond; rep.assay_beyond_eoh_holes = sortStr([...beyondH]);
+
+  const litBy = new Map();
+  if (lit) {
+    for (const l of lit) { if (!isNum(l.F) || !isNum(l.T)) continue; if (!litBy.has(l.H)) litBy.set(l.H, []); litBy.get(l.H).push(l); }
+    for (const g of litBy.values()) { const ix = g.map((_, i) => i).sort((a, b) => (g[a].F - g[b].F) || (a - b)); const s = ix.map((i) => g[i]); g.length = 0; g.push(...s); }
+  }
+  let noLit = 0, crossing = 0, nfrac = 0;
+  const reserved = new Set([ac.hole, ac.from, ac.to]);
+  const extra = hdr(assay).filter((c) => !reserved.has(c) && !["HOLEID", "FROM", "TO", "X", "Y", "Z", "LITO", "DOMINIO"].includes(c));
+  const rows = use.map((a) => {
+    const mid = (a.F + a.T) / 2;
+    const xyz = paths.get(a.H).at(mid);
+    let lito = "SEM_LITO", frac = NaN;
+    const g = litBy.get(a.H);
+    if (g && a.T > a.F) {
+      const acc = new Map(); let tot = 0;
+      for (const l of g) { const o = Math.max(0, Math.min(l.T, a.T) - Math.max(l.F, a.F)); tot += o; if (o > 0) acc.set(l.L, (acc.get(l.L) || 0) + o); }
+      if (tot > 0) { let best = null; for (const [k, v] of acc) if (!best || v > best[1]) best = [k, v]; lito = best[0]; frac = best[1] / (a.T - a.F); }
+    }
+    if (lit && lito === "SEM_LITO" && a.T - a.F > 0) noLit++;
+    if (isNum(frac)) { nfrac++; if (frac < cfg.contact_cross_frac) crossing++; }
+    const dom = domainMap[lito] !== undefined && domainMap[lito] !== null && domainMap[lito] !== "" ? domainMap[lito] : lito;
+    const o = { HOLEID: a.H, FROM: a.F, TO: a.T, X: xyz[0], Y: xyz[1], Z: xyz[2], LITO: lito, DOMINIO: dom };
+    for (const c of extra) o[c] = a.r[c];
+    return o;
+  });
+  rep.assay_no_litho = lit ? noLit : null;
+  rep.assay_crossing = crossing;
+  rep.assay_crossing_pct = nfrac ? 100 * crossing / nfrac : 0;
+  let twins = 0;
+  for (let i = 0; i < co.length; i++) for (let j = i + 1; j < co.length; j++) if (Math.hypot(co[i].X - co[j].X, co[i].Y - co[j].Y) <= cfg.twin_dist) twins++;
+  rep.twin_collars = twins;
+  rep.n_holes_used = new Set(rows.map((r) => r.HOLEID)).size;
+  rep.traces = {};
+  for (const [h, p] of paths) rep.traces[h] = [p.P[0], p.at(coBy.get(h).EOH)];
+  const lc2 = new Map(); rows.forEach((r) => lc2.set(r.LITO, (lc2.get(r.LITO) || 0) + 1));
+  rep.litho_codes = Object.fromEntries([...lc2.entries()].sort((a, b) => b[1] - a[1]));
+  rep.domain_map = { ...domainMap };
+  return { rows, rep };
+}
+
+export function drillholeChecks(rep) {
+  const C = [];
+  const add = (item, status, detalhe, recomendacao = "") => C.push({ categoria: "Furos", item, status, detalhe, recomendacao });
+  const lst = (v, n = 8) => v.slice(0, n).join(", ") + (v.length > n ? ` e mais ${v.length - n}` : "");
+  let st = rep.dup_collar.length || rep.collar_no_xyz.length ? CRITICO : OK;
+  let det = `${rep.n_collar} furos no collar, ${rep.n_holes_used} com amostras usadas.`;
+  if (rep.dup_collar.length) det += ` Furos repetidos no collar: ${lst(rep.dup_collar)}.`;
+  if (rep.collar_no_xyz.length) det += ` Sem coordenada: ${lst(rep.collar_no_xyz)}.`;
+  add("Tabela collar", st, det, st !== OK ? "Cada furo deve aparecer uma vez no collar, com X, Y e Z." : "");
+  const orph = [...rep.orphan_assay, ...rep.orphan_litho.filter((h) => !rep.orphan_assay.includes(h))];
+  add("Furos fora do collar", orph.length ? CRITICO : OK,
+    (orph.length ? `${pl(rep.orphan_assay.length, "furo", "furos")} do assay (${pl(rep.n_orphan_assay_rows, "amostra", "amostras")}) e ${rep.orphan_litho.length} da litologia não existem no collar: ${lst(orph)}.`
+      : "Todos os furos do assay e da litologia estão no collar.")
+    + (rep.orphan_survey.length ? ` Survey com ${pl(rep.orphan_survey.length, "furo", "furos")} fora do collar.` : ""),
+    orph.length ? "Sem collar o furo não tem posição e ficou fora da análise. Conferir o código do furo nas tabelas." : "");
+  const ns = rep.no_survey, sb = rep.survey_bad;
+  st = sb ? CRITICO : ns.length ? ATENCAO : OK;
+  det = ns.length ? `${pl(ns.length, "furo", "furos")} sem survey (${lst(ns)}), posicionados com o azimute e o mergulho do collar ou como verticais.` : "Todos os furos têm survey.";
+  if (sb) det += ` ${pl(sb, "estação", "estações")} com azimute fora de 0-360°, mergulho fora de ±90° ou campo vazio, descartadas.`;
+  add("Survey", st, det, ns.length || sb ? "Furo sem survey real carrega erro de posição que cresce com a profundidade." : "");
+  const dl = rep.doglegs;
+  add("Desvio do furo (dogleg)", dl.length ? ATENCAO : OK,
+    dl.length ? `${pl(dl.length, "trecho", "trechos")} com dogleg acima do limite: ` + dl.slice(0, 6).map((d) => `${d.hole} a ${fmt(d.depth, 1)} m (${fmt(d.severity, 1)}°/30 m)`).join("; ") + "." : "Nenhuma mudança brusca de direção entre estações.",
+    dl.length ? "Mudança brusca entre estações costuma ser erro de leitura ou de digitação do survey." : "");
+  const be = rep.assay_beyond_eoh, sd = rep.survey_beyond_eoh;
+  add("Profundidade final", be || sd.length ? ATENCAO : OK,
+    `${pl(be, "amostra", "amostras")} abaixo da profundidade final do collar` + (be ? ` (${lst(rep.assay_beyond_eoh_holes)})` : "") + `; ${pl(sd.length, "furo", "furos")} com survey abaixo da profundidade final.`
+    + (rep.collar_no_depth === null || rep.collar_no_depth === 0 ? "" : ` ${pl(rep.collar_no_depth, "furo", "furos")} sem profundidade no collar (usado o maior TO).`),
+    be || sd.length ? "Corrigir a profundidade final no collar ou os intervalos." : "");
+  if (rep.litho_qc) {
+    const q = rep.litho_qc;
+    st = q.invalid || q.overlaps ? CRITICO : q.gaps ? ATENCAO : OK;
+    add("Tabela de litologia", st, `${rep.n_litho} intervalos; ${q.invalid} com FROM >= TO, ${pl(q.overlaps, "sobreposição", "sobreposições")}, ${pl(q.gaps, "lacuna", "lacunas")} (${fmt(q.gap_length, 1)} m).`,
+      st === CRITICO ? "Sobreposição na litologia deixa o domínio ambíguo; corrigir antes de estimar." : st === ATENCAO ? "Trecho sem litologia vira SEM_LITO e fica fora dos domínios." : "");
+    const nl = rep.assay_no_litho || 0, cr = rep.assay_crossing_pct;
+    const warn = nl || cr >= DH_DEFAULTS.contact_cross_warn;
+    add("Assay x litologia", warn ? ATENCAO : OK,
+      `${pl(nl, "amostra", "amostras")} sem litologia (SEM_LITO); ${pl(rep.assay_crossing, "amostra", "amostras")} (${fmt(cr, 1)}%) atravessando contato com menos de 90% do comprimento na litologia atribuída.`,
+      warn ? "Amostra atravessando contato mistura domínios; revisar o protocolo de amostragem nos contatos." : "");
+  } else add("Tabela de litologia", ATENCAO, "Sem tabela de litologia: todos os furos ficam num domínio só.", "Carregar a litologia para separar os domínios de estimativa.");
+  if (rep.twin_collars) add("Bocas de furo coincidentes", ATENCAO, `${pl(rep.twin_collars, "par", "pares")} de furos com bocas a menos de 1 m.`,
+    "Furos gêmeos são úteis para validação, mas confira se não é furo duplicado com outro nome.");
+  return C;
+}
+
+export function runFromTables(tables, cols, domainMap, mappingIn, cfg = {}, progress = () => {}) {
+  progress("Desurvey e junção das tabelas", 2);
+  const { rows, rep } = buildSamples(tables, cols, domainMap, cfg.drillhole || {});
+  const m = { ...mappingIn, hole: "HOLEID", x: "X", y: "Y", z: "Z", from: "FROM", to: "TO", domain: "DOMINIO", litho: "LITO" };
+  if (!m.variables || !m.variables.length) m.variables = detectColumns(rows.length ? Object.keys(rows[0]) : [], rows).variables;
+  return runEDA(rows, m, cfg, progress, rep);
 }

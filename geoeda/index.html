@@ -29,26 +29,56 @@
   <section class="card" id="card-data">
     <div class="card-head"><span class="step">1</span><h2>Dados</h2>
       <span class="muted small">Os dados ficam no seu navegador. Nada é enviado para servidor.</span></div>
-    <div class="row" style="align-items:stretch">
-      <label class="drop" id="drop" style="flex:1;min-width:240px">
-        <input type="file" id="file" accept=".csv,.txt,.xlsx,.xls,.xlsm">
-        <div><strong>Arraste o arquivo aqui</strong> ou toque para escolher</div>
-        <div class="muted small">CSV, TXT (separador , ; ou tab, vírgula decimal aceita) ou Excel</div>
-      </label>
-      <div style="display:flex;flex-direction:column;gap:8px;justify-content:center">
-        <button class="btn" id="btn-sample">Usar banco de exemplo (QF sintético)</button>
-        <span class="muted small" style="max-width:260px">178 furos, 10.831 amostras, com erros plantados para testar o checklist.</span>
+    <div class="seg" id="mode">
+      <button data-mode="tables" class="on">Collar, Survey, Litologia e Assay</button>
+      <button data-mode="single">Tabela única (desurvey feito)</button>
+    </div>
+    <div id="mode-tables">
+      <div class="slots">
+        <label class="drop slot" data-slot="collar"><input type="file" accept=".csv,.txt,.xlsx,.xls,.xlsm">
+          <strong>Collar</strong> <span class="req">obrigatória</span>
+          <div class="muted small">Furo, X, Y, Z, profundidade final, azimute e mergulho</div><div class="slot-info"></div></label>
+        <label class="drop slot" data-slot="survey"><input type="file" accept=".csv,.txt,.xlsx,.xls,.xlsm">
+          <strong>Survey</strong> <span class="opt">opcional</span>
+          <div class="muted small">Furo, profundidade, azimute e mergulho. Sem ela, vale o azimute e o mergulho do collar</div><div class="slot-info"></div></label>
+        <label class="drop slot" data-slot="litho"><input type="file" accept=".csv,.txt,.xlsx,.xls,.xlsm">
+          <strong>Litologia</strong> <span class="opt">opcional</span>
+          <div class="muted small">Furo, de, até e código de litologia. Define os domínios</div><div class="slot-info"></div></label>
+        <label class="drop slot" data-slot="assay"><input type="file" accept=".csv,.txt,.xlsx,.xls,.xlsm">
+          <strong>Assay</strong> <span class="req">obrigatória</span>
+          <div class="muted small">Furo, de, até e teores</div><div class="slot-info"></div></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="btn-sample4">Usar banco de exemplo (4 tabelas)</button>
+        <span class="muted small" style="max-width:520px">Um Excel com as quatro abas (Collar, Survey, Litologia, Assay) pode ser solto em qualquer quadro: as abas são reconhecidas pelo nome.</span>
       </div>
     </div>
+    <div id="mode-single" class="hidden">
+      <div class="row" style="align-items:stretch">
+        <label class="drop" id="drop" style="flex:1;min-width:240px">
+          <input type="file" id="file" accept=".csv,.txt,.xlsx,.xls,.xlsm">
+          <div><strong>Arraste o arquivo aqui</strong> ou toque para escolher</div>
+          <div class="muted small">Uma linha por amostra, com X, Y, Z do centro do intervalo</div>
+        </label>
+        <div style="display:flex;flex-direction:column;gap:8px;justify-content:center">
+          <button class="btn" id="btn-sample">Usar banco de exemplo (tabela única)</button>
+        </div>
+      </div>
+      <div id="sheet-pick" class="row hidden" style="margin-top:8px"><label class="f">Planilha<select id="sheet"></select></label></div>
+    </div>
     <div id="file-info" class="muted small" style="margin-top:10px"></div>
-    <div id="sheet-pick" class="row hidden" style="margin-top:8px"><label class="f">Planilha<select id="sheet"></select></label></div>
     <div id="preview" class="tbl-wrap preview hidden"></div>
   </section>
 
   <section class="card hidden" id="card-map">
     <div class="card-head"><span class="step">2</span><h2>Colunas e parâmetros</h2>
       <span class="muted small">Detecção automática pelos nomes. Confira antes de rodar.</span></div>
-    <div class="grid-map" id="map-grid"></div>
+    <div id="map-grid"></div>
+    <div id="dommap-wrap" class="hidden" style="margin-top:14px">
+      <span class="muted small" style="font-weight:600">Litologia para domínio de estimativa</span>
+      <p class="muted small" style="margin:2px 0 6px">Agrupe códigos escrevendo o mesmo domínio (ex.: IF e IC = ITABIRITO). Use - para deixar a litologia fora da análise.</p>
+      <div class="tbl-wrap" id="dommap" style="max-width:560px"></div>
+    </div>
     <div style="margin-top:12px"><span class="muted small" style="font-weight:600">Variáveis a analisar</span><div class="chips" id="var-chips"></div></div>
     <details class="adv">
       <summary>Parâmetros avançados</summary>
@@ -79,7 +109,15 @@
 
   <section class="card hidden" id="ajuda">
     <h2>Formato dos dados</h2>
-    <p>Uma linha por amostra, já com desurvey: coordenadas X, Y, Z do centro do intervalo. Colunas reconhecidas automaticamente (sem acento, sem diferenciar maiúsculas):</p>
+    <p>O modo principal recebe quatro tabelas, ligadas pelo código do furo. O app faz o desurvey por mínima curvatura e atribui a cada amostra de assay a litologia de maior sobreposição. Azimute em graus a partir do norte; mergulho negativo para baixo (valores positivos também são lidos como descendentes).</p>
+    <div class="tbl-wrap"><table>
+      <tr><th>Tabela</th><th>Colunas reconhecidas</th></tr>
+      <tr><td>Collar</td><td>HOLEID/BHID/FURO · X/EAST/LESTE · Y/NORTH/NORTE · Z/RL/COTA/ELEV · DEPTH/EOH/PROF/MAXDEPTH · AZI/AZIMUTH · DIP/MERGULHO</td></tr>
+      <tr><td>Survey</td><td>HOLEID · DEPTH/AT/PROF/MD · AZI/AZIMUTH/BRG · DIP/MERGULHO/INCL</td></tr>
+      <tr><td>Litologia</td><td>HOLEID · FROM/DE · TO/ATE · LITO/LITH/ROCK/CODE</td></tr>
+      <tr><td>Assay</td><td>HOLEID · FROM/DE · TO/ATE · teores (FE, SIO2, AL2O3, P, MN, PPC...)</td></tr>
+    </table></div>
+    <p>No modo tabela única: uma linha por amostra, já com desurvey (X, Y, Z do centro do intervalo). Colunas reconhecidas automaticamente (sem acento, sem diferenciar maiúsculas):</p>
     <div class="tbl-wrap"><table>
       <tr><th>Função</th><th>Nomes aceitos</th></tr>
       <tr><td>Furo</td><td>HOLEID, BHID, FURO, DHID, HOLE, ID</td></tr>

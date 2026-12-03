@@ -1,10 +1,13 @@
 // Roda a análise fora da thread da interface, para a tela não travar.
-import { runEDA } from "./engine.js";
+import { runEDA, runFromTables } from "./engine.js";
 
 self.onmessage = (e) => {
-  const { rows, mapping, cfg } = e.data;
+  const { job, cfg } = e.data;
+  const progress = (msg, pct) => self.postMessage({ type: "progress", msg, pct });
   try {
-    const out = runEDA(rows, mapping, cfg, (msg, pct) => self.postMessage({ type: "progress", msg, pct }));
+    const out = job.mode === "tables"
+      ? runFromTables(job.tables, job.cols, job.domainMap, job.mapping, cfg, progress)
+      : runEDA(job.rows, job.mapping, cfg, progress);
     self.postMessage({ type: "done", out });
   } catch (err) {
     self.postMessage({ type: "error", message: err.message, stack: err.stack });

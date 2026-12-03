@@ -1,16 +1,17 @@
 // Interface do GeoEDA no navegador.
-import { detectColumns, DEFAULTS, fmt, OK, ATENCAO, CRITICO } from "./engine.js";
+import { detectColumns, detectTableColumns, guessSheet, DEFAULTS, fmt, OK, ATENCAO, CRITICO } from "./engine.js";
 import * as C from "./charts.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const plu = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const PCONF = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d"], toImageButtonOptions: { format: "png", scale: 2 } };
 const STATUS_CLS = { [OK]: "ok", [ATENCAO]: "warn", [CRITICO]: "crit" };
 const VERDICT_CLS = { "APTO": "ok", "APTO COM RESSALVAS": "warn", "NÃO APTO": "crit" };
 
-const S = { rows: null, headers: [], fileName: "", workbook: null, out: null, colors: {}, rendered: new Set(), lastMapping: null, lastCfg: null };
+const S = { mode: "tables", tables: {}, domainPreset: null, rows: null, headers: [], fileName: "", workbook: null, out: null, colors: {}, rendered: new Set(), lastJob: null, lastCfg: null };
 
 function toast(msg, ms = 2600) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
@@ -30,6 +31,15 @@ function download(name, content, type) {
 }
 
 // --------------------------------------------------------------------- leitura
+const SLOTS = [
+  ["collar", "Collar", true, "Furo, X, Y, Z, profundidade final, azimute e mergulho"],
+  ["survey", "Survey", false, "Furo, profundidade, azimute e mergulho. Sem ela, vale o azimute e o mergulho do collar"],
+  ["litho", "Litologia", false, "Furo, de, até e código. Define os domínios"],
+  ["assay", "Assay", true, "Furo, de, até e teores"],
+];
+const SAMPLE_FILES = { collar: "exemplo_collar.csv", survey: "exemplo_survey.csv", litho: "exemplo_litologia.csv", assay: "exemplo_assay.csv" };
+const SAMPLE_DOMAIN_MAP = { CG: "CANGA", HF: "HEMATITA", IF: "ITABIRITO", IC: "ITABIRITO", FL: "ESTERIL" };
+
 function parseCSVText(text) {
   const res = window.Papa.parse(text, { header: true, skipEmptyLines: "greedy", dynamicTyping: false,
     delimitersToGuess: [",", ";", "\t", "|"], transformHeader: (h) => h.trim() });
@@ -37,32 +47,101 @@ function parseCSVText(text) {
   return { rows: res.data, headers: res.meta.fields.filter((h) => h !== "") };
 }
 
+function sheetRows(wb, name) {
+  const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[name], { defval: "", raw: true });
+  const fixed = rows.map((r) => { const o = {}; for (const [k, v] of Object.entries(r)) o[String(k).trim()] = v; return o; });
+  return { rows: fixed, headers: fixed.length ? Object.keys(fixed[0]) : [] };
+}
+
+async function readAny(file) {
+  if (/\.(xlsx|xlsm|xls)$/i.test(file.name)) {
+    if (!window.XLSX) throw new Error("Biblioteca de Excel não carregou. Salve como CSV ou verifique a internet.");
+    return { workbook: window.XLSX.read(await file.arrayBuffer(), { type: "array" }) };
+  }
+  let text = await file.text();
+  if (text.includes("�")) text = new TextDecoder("latin1").decode(await file.arrayBuffer());
+  return parseCSVText(text);
+}
+
+function setMode(mode) {
+  S.mode = mode;
+  $$("#mode button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  $("#mode-tables").classList.toggle("hidden", mode !== "tables");
+  $("#mode-single").classList.toggle("hidden", mode !== "single");
+  $("#preview").classList.add("hidden");
+  $("#file-info").textContent = "";
+  $("#card-map").classList.add("hidden");
+  if (mode === "tables" && S.tables.collar && S.tables.assay) buildMapping();
+  if (mode === "single" && S.rows) buildMapping();
+}
+
+// ---- quatro tabelas
+async function loadSlot(slot, file) {
+  const info = $(`[data-slot="${slot}"] .slot-info`);
+  info.textContent = "Lendo...";
+  try {
+    const r = await readAny(file);
+    if (r.workbook) {
+      const names = r.workbook.SheetNames;
+      const guessed = {};
+      for (const n of names) { const t = guessSheet(n); if (t && !guessed[t]) guessed[t] = n; }
+      if (Object.keys(guessed).length >= 2) {
+        for (const [t, n] of Object.entries(guessed)) setTable(t, { ...sheetRows(r.workbook, n), name: `${file.name} · ${n}` });
+        toast(`Abas reconhecidas: ${Object.entries(guessed).map(([t, n]) => `${n} → ${SLOTS.find((s) => s[0] === t)[1]}`).join(", ")}`, 5000);
+      } else setTable(slot, { ...sheetRows(r.workbook, guessed[slot] || names[0]), name: `${file.name} · ${guessed[slot] || names[0]}` });
+    } else setTable(slot, { ...r, name: file.name });
+  } catch (e) { info.textContent = "Erro: " + e.message; }
+  afterTables();
+}
+
+function setTable(slot, t) {
+  S.tables[slot] = t;
+  const el = $(`[data-slot="${slot}"]`);
+  el.classList.add("loaded");
+  $(".slot-info", el).textContent = `${t.name}: ${t.rows.length.toLocaleString("pt-BR")} linhas`;
+}
+
+function afterTables() {
+  const T = S.tables;
+  const miss = SLOTS.filter(([k, , req]) => req && !T[k]).map(([, lab]) => lab);
+  $("#file-info").textContent = miss.length ? `Falta carregar: ${miss.join(" e ")}.` : "";
+  if (T.assay) S.fileName = T.assay.name;
+  if (T.assay) showPreview(T.assay.rows, T.assay.headers);
+  if (!miss.length) { buildMapping(); $("#card-map").classList.remove("hidden"); $("#card-map").scrollIntoView({ behavior: "smooth", block: "start" }); }
+}
+
+async function loadSample4() {
+  $("#file-info").textContent = "Carregando banco de exemplo...";
+  try {
+    for (const [k, f] of Object.entries(SAMPLE_FILES)) {
+      const r = await fetch("python/geoeda/data/" + f);
+      if (!r.ok) throw new Error("não encontrei " + f);
+      setTable(k, { ...parseCSVText(await r.text()), name: f });
+    }
+    S.domainPreset = { ...SAMPLE_DOMAIN_MAP };
+    S.fileName = "exemplo (4 tabelas)";
+    afterTables();
+  } catch (e) { $("#file-info").textContent = "Erro: " + e.message; }
+}
+
+// ---- tabela única
 function readSheet(name) {
-  const ws = S.workbook.Sheets[name];
-  const rows = window.XLSX.utils.sheet_to_json(ws, { defval: "", raw: true });
-  const headers = rows.length ? Object.keys(rows[0]).map((h) => h.trim()) : [];
-  const fixed = rows.map((r) => { const o = {}; for (const [k, v] of Object.entries(r)) o[k.trim()] = v; return o; });
-  setData(fixed, headers, `${S.fileName} · planilha ${name}`);
+  const r = sheetRows(S.workbook, name);
+  setData(r.rows, r.headers, `${S.fileName} · planilha ${name}`);
 }
 
 async function loadFile(file) {
   S.fileName = file.name;
   $("#file-info").textContent = `Lendo ${file.name}...`;
   try {
-    if (/\.(xlsx|xlsm|xls)$/i.test(file.name)) {
-      if (!window.XLSX) throw new Error("Biblioteca de Excel não carregou. Salve como CSV ou verifique a internet.");
-      S.workbook = window.XLSX.read(await file.arrayBuffer(), { type: "array" });
-      const names = S.workbook.SheetNames;
-      const sel = $("#sheet"); sel.innerHTML = names.map((n) => `<option>${esc(n)}</option>`).join("");
+    const r = await readAny(file);
+    if (r.workbook) {
+      S.workbook = r.workbook;
+      const names = r.workbook.SheetNames;
+      $("#sheet").innerHTML = names.map((n) => `<option>${esc(n)}</option>`).join("");
       $("#sheet-pick").classList.toggle("hidden", names.length < 2);
       readSheet(names[0]);
-    } else {
-      let text = await file.text();
-      if (text.includes("�")) { const buf = await file.arrayBuffer(); text = new TextDecoder("latin1").decode(buf); }
-      const { rows, headers } = parseCSVText(text);
-      $("#sheet-pick").classList.add("hidden");
-      setData(rows, headers, file.name);
-    }
+    } else { $("#sheet-pick").classList.add("hidden"); setData(r.rows, r.headers, file.name); }
   } catch (e) { $("#file-info").textContent = "Erro: " + e.message; }
 }
 
@@ -78,13 +157,17 @@ async function loadSample() {
   } catch (e) { $("#file-info").textContent = "Erro: " + e.message; }
 }
 
+function showPreview(rows, headers) {
+  const pv = $("#preview");
+  pv.innerHTML = "<table><tr>" + headers.map((h) => `<th>${esc(h)}</th>`).join("") + "</tr>" +
+    rows.slice(0, 6).map((r) => "<tr>" + headers.map((h) => `<td>${esc(r[h])}</td>`).join("") + "</tr>").join("") + "</table>";
+  pv.classList.remove("hidden");
+}
+
 function setData(rows, headers, label) {
   S.rows = rows; S.headers = headers;
   $("#file-info").textContent = `${label}: ${rows.length.toLocaleString("pt-BR")} linhas, ${headers.length} colunas.`;
-  const pv = $("#preview");
-  pv.innerHTML = "<table><tr>" + headers.map((h) => `<th>${esc(h)}</th>`).join("") + "</tr>" +
-    rows.slice(0, 8).map((r) => "<tr>" + headers.map((h) => `<td>${esc(r[h])}</td>`).join("") + "</tr>").join("") + "</table>";
-  pv.classList.remove("hidden");
+  showPreview(rows, headers);
   buildMapping();
   $("#card-map").classList.remove("hidden");
   $("#card-map").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -92,27 +175,84 @@ function setData(rows, headers, label) {
 
 // ------------------------------------------------------------------ mapeamento
 const ROLES = [["hole", "Furo"], ["x", "X"], ["y", "Y"], ["z", "Z"], ["from", "De (FROM)"], ["to", "Até (TO)"], ["domain", "Domínio"]];
+const TROLES = {
+  collar: [["hole", "Furo"], ["x", "X"], ["y", "Y"], ["z", "Z"], ["depth", "Profundidade final"], ["azimuth", "Azimute"], ["dip", "Mergulho"]],
+  survey: [["hole", "Furo"], ["depth", "Profundidade"], ["azimuth", "Azimute"], ["dip", "Mergulho"]],
+  litho: [["hole", "Furo"], ["from", "De"], ["to", "Até"], ["litho", "Código de litologia"]],
+  assay: [["hole", "Furo"], ["from", "De"], ["to", "Até"]],
+};
+
+const optsFor = (headers, sel) => `<option value="">(nenhuma)</option>` + headers.map((h) => `<option ${h === sel ? "selected" : ""}>${esc(h)}</option>`).join("");
 
 function buildMapping() {
+  if (S.mode === "tables") return buildMappingTables();
   const auto = detectColumns(S.headers, S.rows);
-  const opts = (sel) => `<option value="">(nenhuma)</option>` + S.headers.map((h) => `<option ${h === sel ? "selected" : ""}>${esc(h)}</option>`).join("");
   const domDefault = auto.domain || auto.litho || "";
-  $("#map-grid").innerHTML = ROLES.map(([k, lab]) => `<label class="f">${lab}<select data-role="${k}">${opts(k === "domain" ? domDefault : auto[k])}</select></label>`).join("")
-    + `<label class="f">Variável principal<select id="primary"></select></label>`;
+  $("#map-grid").innerHTML = `<div class="grid-map">` + ROLES.map(([k, lab]) => `<label class="f">${lab}<select data-role="${k}">${optsFor(S.headers, k === "domain" ? domDefault : auto[k])}</select></label>`).join("")
+    + `<label class="f">Variável principal<select id="primary"></select></label></div>`;
+  $("#dommap-wrap").classList.add("hidden");
   const mapped = new Set(ROLES.map(([k]) => (k === "domain" ? domDefault : auto[k])).filter(Boolean));
   const candidates = detectColumns(S.headers.filter((h) => !mapped.has(h)), S.rows);
-  const numericAll = S.headers.filter((h) => !mapped.has(h) && isNumericCol(h));
-  const sel = new Set(candidates.variables);
-  $("#var-chips").innerHTML = numericAll.map((h) => `<label class="chip ${sel.has(h) ? "on" : ""}"><input type="checkbox" value="${esc(h)}" ${sel.has(h) ? "checked" : ""}>${esc(h)}</label>`).join("")
-    || '<span class="muted small">Nenhuma coluna numérica encontrada.</span>';
-  $$("#var-chips input").forEach((i) => i.addEventListener("change", () => { i.parentElement.classList.toggle("on", i.checked); refreshPrimary(); }));
-  refreshPrimary();
+  buildChips(S.headers.filter((h) => !mapped.has(h) && isNumericCol(S.rows, h)), new Set(candidates.variables));
   buildAdvanced();
 }
 
-function isNumericCol(h) {
+function buildMappingTables() {
+  const T = S.tables;
+  let h = "";
+  for (const [k, lab] of SLOTS) {
+    if (!T[k]) continue;
+    const auto = detectTableColumns(T[k].headers, k);
+    h += `<fieldset class="tgroup"><legend>${lab}</legend><div class="grid-map">` +
+      TROLES[k].map(([role, rl]) => `<label class="f">${rl}<select data-trole="${k}.${role}">${optsFor(T[k].headers, auto[role])}</select></label>`).join("") + "</div></fieldset>";
+  }
+  h += `<div class="grid-map" style="margin-top:8px"><label class="f">Variável principal<select id="primary"></select></label></div>`;
+  $("#map-grid").innerHTML = h;
+  const ac = readTableCols().assay;
+  const used = new Set([ac.hole, ac.from, ac.to]);
+  const cand = T.assay.headers.filter((x) => !used.has(x) && isNumericCol(T.assay.rows, x));
+  const known = detectColumns(T.assay.headers.filter((x) => !used.has(x)), T.assay.rows).variables;
+  buildChips(cand, new Set(known.length ? known : cand));
+  $$("[data-trole]").forEach((s) => s.addEventListener("change", () => { if (s.dataset.trole.startsWith("litho.")) buildDomainMap(); }));
+  buildDomainMap();
+  buildAdvanced();
+}
+
+function readTableCols() {
+  const cols = { collar: {}, survey: {}, litho: {}, assay: {} };
+  $$("[data-trole]").forEach((s) => { const [t, r] = s.dataset.trole.split("."); if (s.value) cols[t][r] = s.value; });
+  return cols;
+}
+
+function buildDomainMap() {
+  const wrap = $("#dommap-wrap");
+  const T = S.tables, lc = readTableCols().litho;
+  if (!T.litho || !lc.litho) { wrap.classList.add("hidden"); return; }
+  const counts = new Map();
+  for (const r of T.litho.rows) { const v = r[lc.litho]; const k = v === "" || v === null || v === undefined ? "SEM_LITO" : String(v).trim(); counts.set(k, (counts.get(k) || 0) + 1); }
+  const preset = S.domainPreset || {};
+  const codes = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  $("#dommap").innerHTML = `<table><thead><tr><th>Litologia</th><th>Intervalos</th><th>Domínio</th></tr></thead><tbody>` +
+    codes.map(([k, n]) => `<tr><td>${esc(k)}</td><td class="num">${n}</td><td><input type="text" data-dom="${esc(k)}" value="${esc(preset[k] ?? (k === "SEM_LITO" ? "-" : k))}" style="width:100%;min-width:120px"></td></tr>`).join("") + "</tbody></table>";
+  wrap.classList.remove("hidden");
+}
+
+function readDomainMap() {
+  const m = {};
+  $$("[data-dom]").forEach((i) => { const v = i.value.trim(); m[i.dataset.dom] = v || i.dataset.dom; });
+  return m;
+}
+
+function buildChips(cands, sel) {
+  $("#var-chips").innerHTML = cands.map((h) => `<label class="chip ${sel.has(h) ? "on" : ""}"><input type="checkbox" value="${esc(h)}" ${sel.has(h) ? "checked" : ""}>${esc(h)}</label>`).join("")
+    || '<span class="muted small">Nenhuma coluna numérica encontrada.</span>';
+  $$("#var-chips input").forEach((i) => i.addEventListener("change", () => { i.parentElement.classList.toggle("on", i.checked); refreshPrimary(); }));
+  refreshPrimary();
+}
+
+function isNumericCol(rows, h) {
   let f = 0, g = 0;
-  for (const r of S.rows.slice(0, 1500)) {
+  for (const r of rows.slice(0, 1500)) {
     const v = r[h]; if (v === "" || v === null || v === undefined) continue;
     f++; const s = typeof v === "number" ? v : Number(String(v).trim().replace(/^</, "").replace(/^(-?\d+),(\d+)$/, "$1.$2"));
     if (Number.isFinite(s)) g++;
@@ -147,10 +287,11 @@ const ADV = [
   ["missing_warn", "% ausente de atenção", "number", 5],
   ["min_samples_domain", "Mín. compostos por domínio", "number", 30],
   ["cluster_warn", "Desagrupamento: % de atenção", "number", 2],
+  ["dogleg_warn", "Dogleg de atenção (°/30 m)", "number", 5, "tables"],
 ];
 
 function buildAdvanced() {
-  $("#adv-grid").innerHTML = ADV.map(([k, lab, t, ph]) => `<label class="f">${lab}<input type="${t}" step="any" data-adv="${k}" placeholder="${esc(ph)}" value="${typeof ph === "number" ? ph : (k === "sentinels" ? esc(ph) : "")}"></label>`).join("");
+  $("#adv-grid").innerHTML = ADV.filter((a) => !a[4] || a[4] === S.mode).map(([k, lab, t, ph]) => `<label class="f">${lab}<input type="${t}" step="any" data-adv="${k}" placeholder="${esc(ph)}" value="${typeof ph === "number" ? ph : (k === "sentinels" ? esc(ph) : "")}"></label>`).join("");
 }
 
 function readConfig() {
@@ -163,6 +304,7 @@ function readConfig() {
     const n = Number(raw.replace(",", "."));
     if (!Number.isFinite(n)) continue;
     if (k === "closure_min" || k === "closure_max") continue;
+    if (k === "dogleg_warn") { cfg.drillhole = { dogleg_warn: n }; continue; }
     cfg[k] = k === "vario_nlags" || k === "vario_max_pairs_samples" || k === "min_samples_domain" ? Math.round(n) : n;
   }
   const lo = Number($('[data-adv="closure_min"]').value.replace(",", ".")), hi = Number($('[data-adv="closure_max"]').value.replace(",", "."));
@@ -179,12 +321,24 @@ function readMapping() {
 }
 
 // ----------------------------------------------------------------------- rodar
-function run(mappingOverride = null, cfgOverride = null, after = null) {
-  const m = mappingOverride || readMapping();
+function run(jobOverride = null, cfgOverride = null, after = null) {
   const cfg = cfgOverride || readConfig();
-  if (!m.x || !m.y || !m.z) { toast("Mapeie as colunas X, Y e Z."); return; }
-  if (!m.variables.length) { toast("Escolha pelo menos uma variável."); return; }
-  S.lastMapping = m; S.lastCfg = cfg;
+  let job = jobOverride;
+  if (!job) {
+    if (S.mode === "tables") {
+      const cols = readTableCols();
+      for (const r of ["hole", "x", "y", "z"]) if (!cols.collar[r]) { toast("Mapeie furo, X, Y e Z do collar."); return; }
+      for (const r of ["hole", "from", "to"]) if (!cols.assay[r]) { toast("Mapeie furo, de e até do assay."); return; }
+      job = { mode: "tables", tables: Object.fromEntries(Object.entries(S.tables).map(([k, t]) => [k, t.rows])), cols, domainMap: readDomainMap(),
+        mapping: { variables: selectedVars(), primary: $("#primary").value } };
+    } else {
+      const m = readMapping();
+      if (!m.x || !m.y || !m.z) { toast("Mapeie as colunas X, Y e Z."); return; }
+      job = { mode: "single", rows: S.rows, mapping: m };
+    }
+  }
+  if (!job.mapping.variables.length) { toast("Escolha pelo menos uma variável."); return; }
+  S.lastJob = job; S.lastCfg = cfg;
   const btn = $("#btn-run"); btn.disabled = true;
   const bar = $("#progress"); bar.style.display = "block";
   const setP = (msg, pct) => { $("#progress div").style.width = pct + "%"; $("#progress-msg").textContent = msg; };
@@ -205,23 +359,23 @@ function run(mappingOverride = null, cfgOverride = null, after = null) {
       else if (d.type === "done") { w.terminate(); done(d.out); }
       else if (d.type === "error") { w.terminate(); fail(d.message); }
     };
-    w.onerror = (e) => { e.preventDefault(); w.terminate(); runMain(m, cfg, setP).then(done, (er) => fail(er.message)); };
-    w.postMessage({ rows: S.rows, mapping: m, cfg });
+    w.onerror = (e) => { e.preventDefault(); w.terminate(); runMain(job, cfg, setP).then(done, (er) => fail(er.message)); };
+    w.postMessage({ job, cfg });
   } catch (e) {
-    runMain(m, cfg, setP).then(done, (er) => fail(er.message));
+    runMain(job, cfg, setP).then(done, (er) => fail(er.message));
   }
 }
 
-async function runMain(m, cfg, setP) {
-  const { runEDA } = await import("./engine.js");
+async function runMain(job, cfg, setP) {
+  const E = await import("./engine.js");
   await new Promise((r) => setTimeout(r, 30));
-  return runEDA(S.rows, m, cfg, setP);
+  return job.mode === "tables" ? E.runFromTables(job.tables, job.cols, job.domainMap, job.mapping, cfg, setP) : E.runEDA(job.rows, job.mapping, cfg, setP);
 }
 
 // ------------------------------------------------------------------- resultados
 const TABS = [
   ["parecer", "Parecer", null],
-  ["banco", "Banco de dados", ["Banco"]],
+  ["banco", "Furos e banco", ["Furos", "Banco"]],
   ["estat", "Estatística", ["Distribuição"]],
   ["extremos", "Extremos", null],
   ["corr", "Correlações", null],
@@ -301,8 +455,24 @@ const RENDER = {
   },
 
   banco(el) {
-    const R = S.out.results, iv = R.intervals;
-    let h = `<div class="charts three">${chartDiv("ch-miss")}${R.lengths ? chartDiv("ch-len") : ""}${R.closure ? chartDiv("ch-clo") : ""}</div>`;
+    const R = S.out.results, iv = R.intervals, dh = R.drillhole;
+    let h = "";
+    if (dh) {
+      const q = dh.litho_qc;
+      h += `<h3 style="margin-top:0">Tabelas de furos</h3>` + table(["Tabela", "Registros", "Observação"], [
+        ["Collar", dh.n_collar, `${plu(dh.dup_collar.length, "furo repetido", "furos repetidos")}, ${dh.collar_no_assay.length} sem assay, ${plu(dh.twin_collars, "par", "pares")} de bocas a menos de 1 m`],
+        ["Survey", dh.n_survey, `${plu(dh.no_survey.length, "furo", "furos")} sem survey, ${plu(dh.doglegs.length, "dogleg", "doglegs")} acima do limite, ${plu(dh.survey_bad, "estação descartada", "estações descartadas")}`],
+        ["Litologia", dh.n_litho ?? 0, q ? `${q.invalid} com FROM >= TO, ${plu(q.overlaps, "sobreposição", "sobreposições")}, ${plu(q.gaps, "lacuna", "lacunas")}` : "não carregada"],
+        ["Assay", R.n_rows + dh.n_orphan_assay_rows, `${plu(dh.n_orphan_assay_rows, "amostra", "amostras")} de furos fora do collar, ${dh.assay_beyond_eoh} abaixo da profundidade final, ${dh.assay_no_litho ?? 0} sem litologia`],
+      ], [1]);
+      h += table(["Item", "Situação", "Detalhe", "Recomendação"], R.checks.filter((c) => c.categoria === "Furos").map((c) => [c.item, badge(c.status), c.detalhe, c.recomendacao]));
+      h += `<div class="charts">${chartDiv("ch-traces", "tall")}<div>` + table(["Litologia", "Domínio", "Amostras"],
+        Object.entries(dh.litho_codes).map(([k, n]) => [k, dh.domain_map[k] ?? k, n]), [2])
+        + `<p class="muted small">Desurvey por mínima curvatura. A litologia de cada amostra é a de maior sobreposição com o intervalo. ${R.n_excluded_domain} amostras marcadas como SEM_LITO ou "-" ficaram fora da análise.</p></div></div>`;
+      if (dh.doglegs.length) h += "<h3>Doglegs acima do limite</h3>" + table(["Furo", "Profundidade (m)", "Severidade (°/30 m)"], dh.doglegs.map((d) => [d.hole, fmt(d.depth, 1), fmt(d.severity, 1)]), [1, 2]);
+      h += "<h3>Banco de amostras</h3>";
+    }
+    h += `<div class="charts three">${chartDiv("ch-miss")}${R.lengths ? chartDiv("ch-len") : ""}${R.closure ? chartDiv("ch-clo") : ""}</div>`;
     h += "<h3>Valores ausentes e códigos especiais</h3>" + table(["Variável", "Ausentes", "% ausente", "Códigos sem dado", "Abaixo do LD", "Outros negativos", "Texto não numérico"],
       R.missing.map((m, i) => { const s = R.sentinels[i]; return [m.variable, m.missing, fmt(m.missing_pct, 2), s.sentinels, s.below_ld, s.other_negative, s.non_numeric]; }), [1, 2, 3, 4, 5, 6]);
     h += "<h3>Limites físicos</h3>" + table(["Variável", "Mínimo aceito", "Máximo aceito", "Fora do limite", "Valores"],
@@ -317,11 +487,11 @@ const RENDER = {
     if (R.lengths) h += "<h3>Comprimentos de amostra mais frequentes</h3>" + table(["Comprimento (m)", "Amostras", "% do total"],
       [...R.lengths.table].sort((a, b) => b.n - a.n).slice(0, 12).map((t) => [fmt(t.length), t.n, fmt(100 * t.n / R.lengths.n, 1)]), [0, 1, 2]);
     el.innerHTML = h;
+    if (dh) plot($("#ch-traces"), C.tracesFig(dh));
     plot($("#ch-miss"), C.barMissing(R));
     if (R.lengths) plot($("#ch-len"), C.lengthsHist(R.lengths.lengths, R.lengths.mode));
     if (R.closure) {
-      const dcol = S.lastMapping.domain;
-      plot($("#ch-clo"), C.closureHist(R.closure, S.rows.map((r) => (dcol ? String(r[dcol] ?? "nan") : "TODOS")), S.colors));
+      plot($("#ch-clo"), C.closureHist(R.closure, R.closure.row_domain || R.closure.total.map(() => "TODOS"), S.colors));
     }
   },
 
@@ -476,7 +646,7 @@ const RENDER = {
       $$('[data-adv="vario_lag"]').forEach((i) => { i.value = cfg.vario_lag ?? ""; });
       $$('[data-adv="vario_nlags"]').forEach((i) => { i.value = cfg.vario_nlags; });
       $$('[data-adv="vario_ang_tol"]').forEach((i) => { i.value = cfg.vario_ang_tol; });
-      run(S.lastMapping, cfg, () => {
+      run(S.lastJob, cfg, () => {
         openTab("vario");
         if ([...$("#va-d").options].some((o) => o.value === keepD)) $("#va-d").value = keepD;
         $("#va-v").value = keepV;
@@ -536,6 +706,15 @@ async function exportReport() {
 
 // ----------------------------------------------------------------------- eventos
 function init() {
+  $$("#mode button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  for (const el of $$(".slot")) {
+    const slot = el.dataset.slot;
+    $("input", el).addEventListener("change", (e) => e.target.files[0] && loadSlot(slot, e.target.files[0]));
+    ["dragenter", "dragover"].forEach((ev) => el.addEventListener(ev, (e) => { e.preventDefault(); el.classList.add("over"); }));
+    ["dragleave", "drop"].forEach((ev) => el.addEventListener(ev, (e) => { e.preventDefault(); el.classList.remove("over"); }));
+    el.addEventListener("drop", (e) => e.dataTransfer.files[0] && loadSlot(slot, e.dataTransfer.files[0]));
+  }
+  $("#btn-sample4").addEventListener("click", loadSample4);
   const drop = $("#drop");
   $("#file").addEventListener("change", (e) => e.target.files[0] && loadFile(e.target.files[0]));
   ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
@@ -551,6 +730,10 @@ function init() {
   $("#exp-json").addEventListener("click", () => download("geoeda_resultados.json", JSON.stringify(S.out.results, (k, v) => (typeof v === "number" && !Number.isFinite(v) ? null : v)), "application/json"));
   $("#lnk-help").addEventListener("click", (e) => { e.preventDefault(); const a = $("#ajuda"); a.classList.toggle("hidden"); if (!a.classList.contains("hidden")) a.scrollIntoView({ behavior: "smooth" }); });
   if (!window.Papa || !window.Plotly) toast("Algumas bibliotecas não carregaram. Verifique a conexão.", 5000);
-  if (new URLSearchParams(location.search).has("exemplo")) loadSample().then(() => run());
+  const qs = new URLSearchParams(location.search);
+  if (qs.has("exemplo")) {
+    if (qs.get("exemplo") === "unica") { setMode("single"); loadSample().then(() => run()); }
+    else loadSample4().then(() => run());
+  }
 }
 init();

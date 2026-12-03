@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 from geoeda import GeoEDA, load_sample  # noqa: E402
+from geoeda.sample_data import SAMPLE_DOMAIN_MAP, load_sample_tables  # noqa: E402
 
 
 import numpy as np  # noqa: E402
@@ -24,7 +25,10 @@ def clean(o):
     return o
 
 
-eda = GeoEDA(load_sample()).run()
+single = GeoEDA(load_sample()).run()
+t = load_sample_tables()
+tables = GeoEDA.from_tables(t["collar"], t["survey"], t["litho"], t["assay"], domain_map=SAMPLE_DOMAIN_MAP).run()
 out = sys.argv[1] if len(sys.argv) > 1 else "reference.json"
-Path(out).write_text(json.dumps(clean(eda.results), ensure_ascii=False))
+Path(out).write_text(json.dumps({"single": clean(single.results), "tables": clean(tables.results),
+                                 "domain_map": SAMPLE_DOMAIN_MAP}, ensure_ascii=False))
 print("referência gravada em", out)

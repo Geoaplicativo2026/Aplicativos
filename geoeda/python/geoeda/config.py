@@ -96,6 +96,8 @@ DEFAULTS = {
     "trend_r2_warn": 0.5,
     "trend_change_warn": 15.0,  # % da média
     "seed": 12345,
+    # Domínios que ficam fora da análise (litologia ausente ou marcada com "-").
+    "exclude_domains": ["SEM_LITO", "-"],
 }
 
 

@@ -245,4 +245,23 @@ export function decileBars(o, v, d) {
   layout: base(`Metal por decil: ${v} em ${d}`, { yaxis: { title: "% do metal", gridcolor: "#e6e9ee", rangemode: "tozero" }, showlegend: false }) };
 }
 
+export function tracesFig(dh) {
+  const noS = new Set(dh.no_survey);
+  const mk = (sel) => {
+    const x = [], y = [], cx = [], cy = [], txt = [];
+    for (const [h, [a, b]] of Object.entries(dh.traces)) {
+      if (sel !== noS.has(h) || ![...a, ...b].every(isNum)) continue;
+      x.push(a[0], b[0], null); y.push(a[1], b[1], null); cx.push(a[0]); cy.push(a[1]); txt.push(h);
+    }
+    return { x, y, cx, cy, txt };
+  };
+  const ok = mk(false), ns = mk(true);
+  return { data: [
+    { type: "scatter", mode: "lines", x: ok.x, y: ok.y, line: { color: NAVY, width: 1.3 }, hoverinfo: "skip", showlegend: false },
+    { type: "scatter", mode: "markers", x: ok.cx, y: ok.cy, text: ok.txt, name: "com survey", marker: { size: 5, color: NAVY }, hovertemplate: "%{text}<extra></extra>" },
+    { type: "scatter", mode: "lines", x: ns.x, y: ns.y, line: { color: "#C8102E", width: 1.3 }, hoverinfo: "skip", showlegend: false },
+    { type: "scatter", mode: "markers", x: ns.cx, y: ns.cy, text: ns.txt, name: "sem survey", marker: { size: 7, color: "#C8102E" }, hovertemplate: "%{text}<extra></extra>" },
+  ], layout: base("Bocas e traços dos furos em planta", { xaxis: { title: "X", gridcolor: "#e6e9ee", tickformat: "d" }, yaxis: { title: "Y", scaleanchor: "x", gridcolor: "#e6e9ee", tickformat: "d" } }) };
+}
+
 export { quantile };

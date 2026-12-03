@@ -303,3 +303,26 @@ def closure(eda):
     ax.set_ylabel("Amostras")
     fig.tight_layout()
     return fig
+
+
+def traces(eda):
+    """Planta com as bocas e a projeção dos furos até a profundidade final."""
+    dh = getattr(eda, "dh", None)
+    if not dh:
+        return None
+    fig, ax = plt.subplots(figsize=(7.5, 4.6))
+    no_s = set(dh["no_survey"])
+    for h, (a, b) in dh["traces"].items():
+        if any(not np.isfinite(v) for v in a + b):
+            continue
+        ax.plot([a[0], b[0]], [a[1], b[1]], color="#C8102E" if h in no_s else NAVY, lw=1)
+        ax.plot(a[0], a[1], "o", ms=2.5, color="#C8102E" if h in no_s else NAVY)
+    ax.set_aspect("equal", adjustable="datalim")
+    ax.ticklabel_format(useOffset=False, style="plain")
+    ax.set_xlabel("X")
+    ax.set_ylabel("Y")
+    ax.set_title("Bocas e traços dos furos (vermelho = sem survey)")
+    for lab in ax.get_xticklabels():
+        lab.set_rotation(30)
+    fig.tight_layout()
+    return fig

@@ -33,8 +33,9 @@ class GeoEDA:
     """
 
     def __init__(self, df, hole=None, x=None, y=None, z=None, from_=None, to=None, domain=None,
-                 litho=None, variables=None, primary=None, config=None, title=None):
+                 litho=None, variables=None, primary=None, config=None, title=None, drillhole_report=None):
         auto = detect_columns(df)
+        self.dh = drillhole_report
         self.df_in = df.copy()
         self.hole = hole or auto.get("hole")
         self.x = x or auto.get("x")
@@ -51,6 +52,21 @@ class GeoEDA:
         self.cfg = make_config(config)
         self.title = title or "Análise exploratória de dados para estimativa de recursos"
         self.results = {}
+
+    @classmethod
+    def from_tables(cls, collar, survey=None, litho=None, assay=None, cols=None, domain_map=None, dh_config=None, **kw):
+        """Cria a análise a partir das tabelas Collar, Survey, Litologia e Assay.
+
+        ``domain_map`` converte código de litologia em domínio, ex. {"HF": "HEMATITA", "IF": "ITABIRITO"}.
+        Litologia mapeada para "-" fica fora da análise.
+        """
+        from .drillhole import build_samples
+        if assay is None:
+            raise ValueError("A tabela de assay é obrigatória")
+        df, rep = build_samples(collar, survey, litho, assay, cols, domain_map, dh_config)
+        kw.setdefault("title", "Análise exploratória de dados para estimativa de recursos")
+        return cls(df, hole="HOLEID", x="X", y="Y", z="Z", from_="FROM", to="TO", domain="DOMINIO", litho="LITO",
+                   drillhole_report=rep, **kw)
 
     # ------------------------------------------------------------------ etapas
     def run(self, progress=None):
@@ -89,8 +105,13 @@ class GeoEDA:
             clean["_DOM"] = "TODOS"
             self.domain = "_DOM"
         clean[self.domain] = clean[self.domain].astype(str)
+        excl = clean[self.domain].isin([str(d) for d in cfg["exclude_domains"]])
+        R["n_excluded_domain"] = int(excl.sum())
+        clean = clean[~excl]
         self.clean = clean
         R["n_removed"] = len(drop)
+        if self.dh is not None:
+            R["drillhole"] = self.dh
 
         # Comprimento de amostra x teor dentro de cada domínio
         if R["lengths"]:
@@ -239,6 +260,9 @@ class GeoEDA:
         cfg = self.cfg
         R = self.results
         C = []
+        if self.dh is not None:
+            from .drillhole import checks as dh_checks
+            C.extend(dh_checks(self.dh, _f))
 
         def add(cat, item, status, detail, rec=""):
             C.append({"categoria": cat, "item": item, "status": status, "detalhe": detail, "recomendacao": rec})

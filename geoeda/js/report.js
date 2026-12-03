@@ -2,6 +2,7 @@
 import { fmt, OK, ATENCAO, CRITICO } from "./engine.js";
 import * as C from "./charts.js";
 
+const plu = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const STATUS_CLS = { [OK]: "ok", [ATENCAO]: "warn", [CRITICO]: "crit" };
 const VERDICT_CLS = { "APTO": "ok", "APTO COM RESSALVAS": "warn", "NÃO APTO": "crit" };
@@ -67,18 +68,29 @@ export async function buildReport(S, progress = () => {}) {
   progress("Relatório: banco de dados");
   sec(3);
   const m = R.mapping;
-  tbl(["Função", "Coluna"], [["Furo", m.hole], ["X / Y / Z", `${m.x} / ${m.y} / ${m.z}`], ["De / Até", `${m.from || "-"} / ${m.to || "-"}`], ["Domínio", m.domain || "-"], ["Variáveis", R.variables.join(", ")]], "Mapeamento de colunas.");
+  if (!R.drillhole) tbl(["Função", "Coluna"], [["Furo", m.hole], ["X / Y / Z", `${m.x} / ${m.y} / ${m.z}`], ["De / Até", `${m.from || "-"} / ${m.to || "-"}`], ["Domínio", m.domain || "-"], ["Variáveis", R.variables.join(", ")]], "Mapeamento de colunas.");
   tbl(["Variável", "Ausentes", "% ausente", "Códigos sem dado", "Abaixo do LD", "Outros negativos"],
     R.missing.map((x, i) => [x.variable, x.missing, fmt(x.missing_pct, 2), R.sentinels[i].sentinels, R.sentinels[i].below_ld, R.sentinels[i].other_negative]), "Valores ausentes e códigos especiais.", [1, 2, 3, 4, 5]);
+  const dh = R.drillhole;
+  if (dh) {
+    add("<h3>Tabelas de furos</h3>");
+    const q = dh.litho_qc;
+    tbl(["Tabela", "Registros", "Observação"], [
+      ["Collar", dh.n_collar, `${plu(dh.dup_collar.length, "furo repetido", "furos repetidos")}, ${dh.collar_no_assay.length} sem assay`],
+      ["Survey", dh.n_survey, `${plu(dh.no_survey.length, "furo", "furos")} sem survey, ${plu(dh.doglegs.length, "dogleg", "doglegs")} acima do limite`],
+      ["Litologia", dh.n_litho ?? 0, q ? `${plu(q.overlaps, "sobreposição", "sobreposições")}, ${plu(q.gaps, "lacuna", "lacunas")}` : "não carregada"],
+      ["Assay", R.n_rows + dh.n_orphan_assay_rows, `${plu(dh.n_orphan_assay_rows, "amostra", "amostras")} de furos fora do collar`]],
+    "Resumo das tabelas de entrada. Desurvey por mínima curvatura; litologia atribuída pela maior sobreposição.", [1]);
+    tbl(["Litologia", "Domínio", "Amostras"], Object.entries(dh.litho_codes).map(([k, n]) => [k, dh.domain_map[k] ?? k, n]),
+      "Conversão de litologia em domínio. SEM_LITO e códigos marcados com - ficam fora da análise.", [2]);
+    await fig(C.tracesFig(dh), "Bocas e traços dos furos em planta. Em vermelho, furos sem survey.", 900, 560);
+  }
   const iv = R.intervals;
   if (iv) {
     p(`Foram encontrados ${iv.invalid} intervalos com FROM >= TO, ${iv.overlaps} sobreposições e ${iv.gaps} lacunas (${fmt(iv.gap_length, 1)} m). Ao todo, ${R.n_removed} linhas saíram da análise (duplicatas, intervalos inválidos e sobrepostos). Valores fora do limite físico foram anulados, sem apagar a amostra.`);
     if (iv.overlap_list.length) tbl(["Furo", "FROM", "TO do intervalo anterior"], iv.overlap_list.slice(0, 30).map((o) => [o.hole, fmt(o.from), fmt(o.prev_to)]), "Sobreposições (até 30).", [1, 2]);
   }
-  if (R.closure) {
-    const dcol = S.lastMapping.domain;
-    await fig(C.closureHist(R.closure, S.rows.map((r) => (dcol ? String(r[dcol] ?? "nan") : "TODOS")), colors), "Soma dos óxidos por domínio. A faixa verde é o fechamento aceito.", 900, 360);
-  }
+  if (R.closure) await fig(C.closureHist(R.closure, R.closure.row_domain || R.closure.total.map(() => "TODOS"), colors), "Soma dos óxidos por domínio. A faixa verde é o fechamento aceito.", 900, 360);
 
   sec(4);
   if (R.lengths) {

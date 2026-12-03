@@ -118,3 +118,51 @@ def test_reports(tmp_path, eda):
     pytest.importorskip("docx")
     eda.report_docx(tmp_path / "r.docx")
     assert (tmp_path / "r.docx").stat().st_size > 10000
+
+
+# ------------------------------------------------------------- quatro tabelas
+from geoeda.drillhole import HolePath, build_samples  # noqa: E402
+from geoeda.sample_data import SAMPLE_DOMAIN_MAP, load_sample_tables  # noqa: E402
+
+
+def test_desurvey_straight_and_vertical():
+    v = HolePath((0, 0, 100), [0], [0], [-90])
+    assert np.allclose(v.at(30), [0, 0, 70])
+    s = HolePath((0, 0, 0), [0], [90], [-60])
+    assert np.allclose(s.at(100), [50, 0, -86.60254], atol=1e-4)
+    assert np.allclose(HolePath((0, 0, 0), [0], [90], [60]).at(100), s.at(100))  # mergulho positivo = para baixo
+
+
+def test_desurvey_minimum_curvature_arc():
+    L = 100.0
+    p = HolePath((0, 0, 0), [0, L], [90, 90], [-90, 0])
+    R = L / (np.pi / 2)
+    assert np.allclose(p.P[-1], [R, 0, -R], atol=1e-6)
+    m = p.at(L / 2)  # meio do arco: 45 graus
+    assert np.allclose(m, [R * (1 - np.cos(np.pi / 4)), 0, -R * np.sin(np.pi / 4)], atol=1e-6)
+
+
+def test_build_samples_merge_and_qc():
+    collar = pd.DataFrame({"BHID": ["A", "B"], "EAST": [0, 100], "NORTH": [0, 0], "RL": [10, 10], "EOH": [10, 10]})
+    survey = pd.DataFrame({"BHID": ["A"], "AT": [0], "AZI": [0], "DIP": [-90]})
+    litho = pd.DataFrame({"BHID": ["A", "A"], "FROM": [0, 3.5], "TO": [3.5, 10], "ROCK": ["X", "Y"]})
+    assay = pd.DataFrame({"BHID": ["A", "A", "A", "B", "C"], "FROM": [0, 2, 4, 0, 0], "TO": [2, 4, 6, 2, 2],
+                          "FE": [60, 55, 40, 30, 20]})
+    df, rep = build_samples(collar, survey, litho, assay, domain_map={"X": "RICO"})
+    assert list(df.LITO) == ["X", "X", "Y", "SEM_LITO"] and list(df.DOMINIO) == ["RICO", "RICO", "Y", "SEM_LITO"]
+    assert rep["orphan_assay"] == ["C"] and rep["no_survey"] == ["B"]
+    assert rep["assay_crossing"] == 1  # 2-4 m tem 75% em X
+    assert np.allclose(df.Z.iloc[0], 9.0)
+
+
+def test_from_tables_sample(eda_tables=None):
+    t = load_sample_tables()
+    eda = GeoEDA.from_tables(t["collar"], t["survey"], t["litho"], t["assay"], domain_map=SAMPLE_DOMAIN_MAP).run()
+    R = eda.results
+    items = {c["item"]: c for c in R["checks"]}
+    assert items["Furos fora do collar"]["status"] == "CRÍTICO"
+    assert "FD9998" in items["Furos fora do collar"]["detalhe"]
+    assert items["Survey"]["status"] == "ATENÇÃO" and items["Desvio do furo (dogleg)"]["status"] == "ATENÇÃO"
+    assert items["Tabela de litologia"]["status"] == "CRÍTICO"
+    assert R["domains"] == ["CANGA", "ESTERIL", "HEMATITA", "ITABIRITO"]
+    assert R["n_excluded_domain"] > 0

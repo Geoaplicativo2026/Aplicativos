@@ -29,6 +29,18 @@ main { max-width: 1280px; margin: 0 auto; padding: 18px 16px 60px; }
 .drop { border: 2px dashed #b8c3d0; border-radius: var(--radius); padding: 22px; text-align: center; background: #fafbfd; cursor: pointer; transition: .15s; }
 .drop:hover, .drop.over { border-color: var(--navy); background: var(--navy-soft); }
 .drop input { display: none; }
+.seg { display: inline-flex; border: 1px solid var(--navy); border-radius: 8px; overflow: hidden; margin-bottom: 14px; flex-wrap: wrap; }
+.seg button { font: 600 13.5px var(--sans); border: none; background: #fff; color: var(--navy); padding: 8px 14px; cursor: pointer; }
+.seg button.on { background: var(--navy); color: #fff; }
+.slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.slot { text-align: left; padding: 14px; }
+.slot.loaded { border-style: solid; border-color: var(--ok); background: var(--ok-bg); }
+.slot .slot-info { font-size: 12px; margin-top: 6px; color: var(--ok); font-weight: 600; word-break: break-all; }
+.req, .opt { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 9px; margin-left: 4px; }
+.req { background: var(--crit-bg); color: var(--crit); } .opt { background: #eef1f4; color: var(--muted); }
+fieldset.tgroup { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 12px; margin: 0 0 10px; }
+fieldset.tgroup legend { font: 600 13px var(--serif); color: var(--navy); padding: 0 6px; }
+#dommap input { font-size: 13px; padding: 5px 7px; }
 .drop strong { color: var(--navy); }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .grid-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 12px; }
