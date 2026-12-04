@@ -83,7 +83,7 @@ button { font: inherit; color: inherit; }
 .tapchip button { font-family: var(--font-ui); }
 
 /* barra de ações */
-.bar-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(5, 1fr);
+.bar-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(6, 1fr);
   padding: 6px max(6px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom, 0px) + 6px) max(6px, env(safe-area-inset-left));
   background: var(--surface); border-top: 1px solid var(--line); }
 .bar-actions button { background: transparent; border: 0; padding: 6px 2px; display: grid; justify-items: center; gap: 2px; font-size: 0.72rem; color: var(--muted); cursor: pointer; border-radius: 10px; }
@@ -169,6 +169,16 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
 .viewer .vf { padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); font-size: 0.82rem; font-family: var(--font-mono); flex-wrap: wrap; }
 .viewer img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
 .viewer .btn { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.25); }
+/* ferramenta de medir */
+.meas { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 64px); width: min(560px, calc(100% - 20px)); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 10px 12px; display: grid; gap: 8px; }
+.meas .mrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.meas .mval { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 1.05rem; font-weight: 500; line-height: 1.35; }
+.meas .mval small { display: block; font-size: 0.78rem; color: var(--muted); font-weight: 400; }
+.meas .x { margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--surface-2); font-size: 1.15rem; cursor: pointer; }
+.meas .btn.sm { flex: 1 1 auto; }
+body.measuring .nav-hud, body.measuring .tapchip, body.measuring .suggest { display: none !important; }
+.suggest { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 190px); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 8px 8px 8px 14px; display: flex; gap: 8px; align-items: center; font-size: 0.86rem; width: max-content; max-width: calc(100% - 24px); }
+.suggest .x { border: 0; background: transparent; font-size: 1.1rem; cursor: pointer; color: var(--muted); }
 .busy { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(0,0,0,.35); }
 .busy div { background: var(--surface); padding: 16px 22px; border-radius: 12px; box-shadow: var(--shadow); font-weight: 500; }
 [hidden] { display: none !important; }
@@ -189,14 +199,16 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
 <div class="empty" id="empty">
   <div class="card">
     <h2>Abra um mapa em PDF</h2>
-    <p>Use um PDF georreferenciado (GeoPDF), como os exportados pelo QGIS, ArcGIS ou as cartas do IBGE e do Exército. O arquivo fica guardado neste aparelho para usar sem internet.</p>
-    <div><button class="btn primary" id="btnOpenEmpty">Abrir PDF</button></div>
+    <p>Use PDFs georreferenciados (GeoPDF), como os exportados pelo QGIS, ArcGIS ou as cartas do IBGE e do Exército. Você pode escolher vários de uma vez; eles ficam guardados neste aparelho para usar sem internet.</p>
+    <div><button class="btn primary" id="btnOpenEmpty">Abrir PDFs</button></div>
     <p id="ctxWarn" hidden></p>
   </div>
 </div>
 
 <div class="nav-hud" id="navHud" hidden></div>
 <div class="tapchip" id="tapChip" hidden></div>
+<div class="suggest" id="suggest" hidden></div>
+<div class="meas" id="measBar" hidden></div>
 
 <div class="hud">
   <button class="chip" id="gpsChip"><span class="dot" id="gpsDot"></span><span id="gpsTxt">GPS desligado</span></button>
@@ -215,10 +227,11 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
   <button id="btnGnss"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 4 4-4 4-4-4 4-4Z"/><path d="m13.5 4.5 2 2M17.5 8.5l2 2M14.5 9.5l3-3"/><path d="M15 15a5 5 0 0 0 5 5M15 19a1 1 0 0 0 1 1"/></svg>Satélites</button>
   <button id="btnMark" class="primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 22s7-6.3 7-12a7 7 0 1 0-14 0c0 5.7 7 12 7 12Z"/><path d="M12 7v6M9 10h6" stroke-linecap="round"/></svg>Marcar</button>
   <button id="btnPhoto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4Z"/><circle cx="12" cy="13" r="3.5"/></svg>Foto</button>
+  <button id="btnMeasure"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 17 17 3l4 4L7 21Z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/></svg>Medir</button>
   <button id="btnPoints"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="4.5" cy="18" r="1.5"/></svg>Pontos</button>
 </nav>
 
-<input type="file" id="filePdf" class="vis-hidden" accept="application/pdf,.pdf">
+<input type="file" id="filePdf" class="vis-hidden" accept="application/pdf,.pdf" multiple>
 <input type="file" id="fileCam" class="vis-hidden" accept="image/*" capture="environment">
 <input type="file" id="fileImg" class="vis-hidden" accept="image/*" multiple>
 
@@ -301,7 +314,7 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
    Mapa GeoPDF de Campo · v1.0
    Tudo roda no aparelho: o PDF, os pontos e as fotos ficam no IndexedDB.
    ===================================================================== */
-const APP_VERSION = '1.0';
+const APP_VERSION = '1.1';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -444,7 +457,30 @@ const Geo = (() => {
     if (sec >= 60) { sec = 0; m += 1; } if (m >= 60) { m = 0; d += 1; }
     return `${d}°${String(m).padStart(2, '0')}'${sec < 10 ? '0' : ''}${sec.toFixed(dec).replace('.', ',')}" ${h}`;
   }
-  function dist(a, b, c, d) { // haversine, metros
+  function dist(a, b, c, d) { // Vincenty no elipsoide GRS80 (metros); cai para haversine se não convergir
+    if (a === c && b === d) return 0;
+    const A = 6378137, f = 1 / 298.257222101, B = A * (1 - f);
+    const L = (d - b) * rad, U1 = Math.atan((1 - f) * Math.tan(a * rad)), U2 = Math.atan((1 - f) * Math.tan(c * rad));
+    const sU1 = Math.sin(U1), cU1 = Math.cos(U1), sU2 = Math.sin(U2), cU2 = Math.cos(U2);
+    let lam = L, it = 0, sS, cS, sig, c2a, c2m;
+    for (;;) {
+      const sl = Math.sin(lam), cl = Math.cos(lam);
+      sS = Math.sqrt((cU2 * sl) ** 2 + (cU1 * sU2 - sU1 * cU2 * cl) ** 2);
+      if (sS === 0) return 0;
+      cS = sU1 * sU2 + cU1 * cU2 * cl; sig = Math.atan2(sS, cS);
+      const sa = cU1 * cU2 * sl / sS; c2a = 1 - sa * sa;
+      c2m = c2a ? cS - 2 * sU1 * sU2 / c2a : 0;
+      const C = f / 16 * c2a * (4 + f * (4 - 3 * c2a));
+      const lp = lam; lam = L + (1 - C) * f * sa * (sig + C * sS * (c2m + C * cS * (-1 + 2 * c2m * c2m)));
+      if (Math.abs(lam - lp) < 1e-12) break;
+      if (++it > 200) return hav(a, b, c, d);
+    }
+    const u2 = c2a * (A * A - B * B) / (B * B);
+    const k1 = 1 + u2 / 16384 * (4096 + u2 * (-768 + u2 * (320 - 175 * u2))), k2 = u2 / 1024 * (256 + u2 * (-128 + u2 * (74 - 47 * u2)));
+    const ds = k2 * sS * (c2m + k2 / 4 * (cS * (-1 + 2 * c2m * c2m) - k2 / 6 * c2m * (-3 + 4 * sS * sS) * (-3 + 4 * c2m * c2m)));
+    return B * k1 * (sig - ds);
+  }
+  function hav(a, b, c, d) { // haversine, metros
     const R = 6371008.8, p1 = a * rad, p2 = c * rad, dp = (c - a) * rad, dl = (d - b) * rad;
     const h = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
     return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
@@ -720,7 +756,11 @@ const GeoPDF = (() => {
     const R = reader(doc);
     const catalog = doc.catalog;
     return doc.getPages().map((p) => {
-      try { return fromISO(R, p.node) || fromLGI(R, p.node, catalog); } catch (e) { console.warn('georref página', e); return null; }
+      try {
+        const g = fromISO(R, p.node) || fromLGI(R, p.node, catalog);
+        if (g && !g.bbox) { const mb = p.getMediaBox(); g.bbox = [mb.x, mb.y, mb.x + mb.width, mb.y + mb.height]; }
+        return g;
+      } catch (e) { console.warn('georref página', e); return null; }
     });
   }
   return { readAll, parseWKT, projFromCRS };
@@ -730,8 +770,8 @@ const GeoPDF = (() => {
 const DB = (() => {
   let dbp;
   const open = () => dbp || (dbp = new Promise((res, rej) => {
-    const r = indexedDB.open('mapa-geopdf-campo', 1);
-    r.onupgradeneeded = () => { const d = r.result; ['maps', 'blobs', 'points', 'photos', 'tracks'].forEach((s) => d.objectStoreNames.contains(s) || d.createObjectStore(s, { keyPath: 'id' })); };
+    const r = indexedDB.open('mapa-geopdf-campo', 2);
+    r.onupgradeneeded = () => { const d = r.result; ['maps', 'blobs', 'points', 'photos', 'tracks', 'shapes'].forEach((s) => d.objectStoreNames.contains(s) || d.createObjectStore(s, { keyPath: 'id' })); };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   }));
@@ -764,6 +804,7 @@ const S = {
   fix: null, watch: null, follow: false, accHist: [], fixCount: 0, firstFixAt: 0, gpsStartAt: 0, gpsErr: null,
   compass: null, wake: null,
   rec: null, tracks: [], navTo: null,
+  mapList: [], shapes: [], meas: null, suggestOff: new Set(),
   coordMode: lsGet('coordMode', 'dd'),
 };
 const canvas = $('#map'), ctx = canvas.getContext('2d');
@@ -793,19 +834,66 @@ const pdfjsLib = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
   } catch (e) { console.warn('worker', e); }
 })();
 
-async function openPdfFile(file) {
-  if (!file) return;
-  busy('Lendo o PDF…');
-  try {
-    const buf = await file.arrayBuffer();
-    const rec = { id: uid(), name: file.name.replace(/\.pdf$/i, ''), size: file.size, added: Date.now(), page: 1, view: null };
-    await DB.put('blobs', { id: rec.id, data: buf });
-    await DB.put('maps', rec);
-    persistStorage();
-    await loadMap(rec, buf);
-  } catch (e) {
-    console.error(e); busy(); toast('Não foi possível abrir este PDF: ' + (e.message || e), 5000);
+// área coberta por cada página georreferenciada (para achar o mapa onde você está)
+function coverOf(geos) {
+  const out = [];
+  (geos || []).forEach((g, i) => {
+    if (!g || !g.bbox) return;
+    try {
+      const b = g.bbox, poly = [[b[0], b[1]], [b[0], b[3]], [b[2], b[3]], [b[2], b[1]]].map(([x, y]) => g.fromPdf(x, y));
+      if (poly.every((q) => isFinite(q[0]) && isFinite(q[1]))) out.push({ page: i + 1, poly, label: g.label });
+    } catch {}
+  });
+  return out;
+}
+function inPoly(lat, lon, poly) {
+  let ins = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [yi, xi] = poly[i], [yj, xj] = poly[j];
+    if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) ins = !ins;
   }
+  return ins;
+}
+async function refreshMapList() { try { S.mapList = await DB.all('maps'); } catch { S.mapList = []; } return S.mapList; }
+// mapas (e páginas) que contêm a posição
+function mapsAt(lat, lon) {
+  const out = [];
+  for (const m of S.mapList) for (const c of m.cover || []) if (inPoly(lat, lon, c.poly)) out.push({ rec: m, page: c.page });
+  return out;
+}
+async function openPdfFiles(list) {
+  const files = [...(list || [])].filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  if (!files.length) { if (list && list.length) toast('Escolha arquivos PDF.'); return; }
+  let last = null, lastBuf = null, noGeo = 0; const fails = [], newIds = new Set();
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    busy(files.length > 1 ? `Guardando mapa ${i + 1} de ${files.length}…` : 'Lendo o PDF…');
+    try {
+      const buf = await file.arrayBuffer();
+      let geos = [];
+      try { geos = await GeoPDF.readAll(new Uint8Array(buf.slice(0))); } catch (e) { console.warn(e); }
+      const cover = coverOf(geos);
+      if (!cover.length) noGeo++;
+      const rec = { id: uid(), name: file.name.replace(/\.pdf$/i, ''), size: file.size, added: Date.now() + i, page: cover.length ? cover[0].page : 1, view: null, cover, pages: geos.length };
+      await DB.put('blobs', { id: rec.id, data: buf });
+      await DB.put('maps', rec);
+      last = rec; lastBuf = buf; newIds.add(rec.id);
+    } catch (e) { console.error(e); fails.push(file.name); }
+  }
+  persistStorage(); await refreshMapList(); busy();
+  if (!last) { toast('Não foi possível guardar: ' + fails.join(', '), 6000); return; }
+  // abre o mapa onde você está, se houver; senão o último escolhido
+  let target = last, buf = lastBuf, page = null;
+  if (S.fix) {
+    const here = mapsAt(S.fix.lat, S.fix.lon).filter((h) => newIds.has(h.rec.id));
+    if (here.length) { target = here[0].rec; page = here[0].page; buf = null; }
+  }
+  if (page) target.page = page;
+  await loadMap(target, buf);
+  let msg = files.length > 1 ? `${files.length - fails.length} mapas guardados. Troque entre eles em Mapas.` : '';
+  if (fails.length) msg += ` Falharam: ${fails.join(', ')}.`;
+  if (noGeo && files.length > 1) msg += ` ${noGeo} sem georreferência.`;
+  if (msg) toast(msg.trim(), 6000);
 }
 
 async function loadMap(rec, buf) {
@@ -818,7 +906,8 @@ async function loadMap(rec, buf) {
     busy('Lendo a georreferência…');
     try { S.geos = await GeoPDF.readAll(new Uint8Array(buf.slice(0))); } catch (e) { console.warn(e); S.geos = []; }
     lsSet('lastMap', rec.id);
-    $('#empty').hidden = true;
+    if (!rec.cover) { rec.cover = coverOf(S.geos); rec.pages = S.geos.length; DB.put('maps', rec).then(refreshMapList).catch(() => {}); }
+    $('#empty').hidden = true; hideSuggest();
     await showPage(Math.min(rec.page || 1, S.pdf.numPages), rec.view);
     if (S.geo && !S.watch) startGPS();
   } catch (e) {
@@ -928,6 +1017,26 @@ function drawOverlays() {
     ctx.save(); ctx.setLineDash([10, 8]); ctx.lineWidth = 3; ctx.strokeStyle = '#1a73e8';
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.restore();
   }
+  // áreas e linhas salvas
+  ctx.font = '600 12px ' + getComputedStyle(document.body).fontFamily;
+  for (const sh of S.shapes) {
+    if (S.meas && S.meas.editId === sh.id) continue;
+    drawShape(sh.pts, sh.type, sh.color || COLORS[3], false);
+    const lp = shapeLabelPos(sh);
+    if (lp) halo(sh.name + ' · ' + shapeSummary(sh, true), lp[0], lp[1], 'center');
+  }
+  // medição em andamento
+  if (S.meas) {
+    const m = S.meas;
+    drawShape(m.pts, m.type, '#ff6d00', true);
+    const ss = m.pts.map((p) => ll2s(p[0], p[1]));
+    const segs = m.type === 'area' && ss.length >= 3 ? ss.length : ss.length - 1;
+    if (segs <= 40) for (let i = 0; i < segs; i++) {
+      const a = ss[i], b = ss[(i + 1) % ss.length], pa = m.pts[i], pb = m.pts[(i + 1) % m.pts.length];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 60) halo(fmtDist(Geo.dist(pa[0], pa[1], pb[0], pb[1])), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 6, 'center');
+    }
+    ss.forEach((q, i) => { ctx.beginPath(); ctx.arc(q[0], q[1], i === 0 ? 8 : 6.5, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ff6d00'; ctx.stroke(); });
+  }
   // pontos
   const showLabels = S.points.length < 150;
   ctx.font = '600 12px ' + getComputedStyle(document.body).fontFamily;
@@ -979,6 +1088,29 @@ function drawOverlays() {
       ctx.fillStyle = '#1a73e8'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.restore();
     }
   }
+}
+
+function halo(text, x, y, align) {
+  ctx.textAlign = align || 'left'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.strokeText(text, x, y);
+  ctx.fillStyle = '#111'; ctx.fillText(text, x, y); ctx.textAlign = 'left';
+}
+function drawShape(pts, type, color, active) {
+  if (!pts.length) return;
+  const ss = pts.map((p) => ll2s(p[0], p[1]));
+  ctx.beginPath(); ss.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+  if (type === 'area' && ss.length >= 3) {
+    ctx.closePath(); ctx.globalAlpha = active ? 0.18 : 0.22; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
+  }
+  if (ss.length >= 2) {
+    ctx.lineJoin = 'round'; ctx.lineWidth = active ? 6 : 5; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.stroke();
+    ctx.lineWidth = active ? 3.5 : 2.5; ctx.strokeStyle = color; ctx.stroke();
+  }
+}
+function shapeLabelPos(sh) {
+  if (!sh.pts.length) return null;
+  const ss = sh.pts.map((p) => ll2s(p[0], p[1]));
+  if (sh.type === 'area') { const x = ss.reduce((a, q) => a + q[0], 0) / ss.length, y = ss.reduce((a, q) => a + q[1], 0) / ss.length; return [x, y]; }
+  const q = ss[ss.length - 1]; return [q[0], q[1] - 10];
 }
 
 function updateScale() {
@@ -1039,8 +1171,9 @@ canvas.addEventListener('pointerdown', (e) => {
   hideTapChip();
   if (ptrs.size === 1) {
     gest = { sx: e.clientX, sy: e.clientY, t: Date.now(), moved: false };
+    if (S.meas) { gest.dragV = hitVertex(e.clientX, e.clientY); }
     clearTimeout(lpTimer);
-    lpTimer = setTimeout(() => { if (gest && !gest.moved && ptrs.size === 1) { gest.long = true; if (navigator.vibrate) navigator.vibrate(30); newPointAtScreen(gest.sx, gest.sy); } }, 650);
+    if (!S.meas) lpTimer = setTimeout(() => { if (gest && !gest.moved && ptrs.size === 1) { gest.long = true; if (navigator.vibrate) navigator.vibrate(30); newPointAtScreen(gest.sx, gest.sy); } }, 650);
   } else { clearTimeout(lpTimer); if (gest) gest.moved = true; }
   if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; gest.pd = Math.hypot(a.x - b.x, a.y - b.y); gest.pc = [(a.x + b.x) / 2, (a.y + b.y) / 2]; }
 });
@@ -1051,6 +1184,10 @@ canvas.addEventListener('pointermove', (e) => {
   if (ptrs.size === 1) {
     if (!gest.moved && Math.hypot(cur.x - gest.sx, cur.y - gest.sy) < 8) return;
     gest.moved = true; clearTimeout(lpTimer);
+    if (gest.dragV != null && S.meas) {
+      const ll = s2ll(cur.x, cur.y); if (ll) S.meas.pts[gest.dragV] = ll;
+      ptrs.set(e.pointerId, cur); updateMeasBar(); requestDraw(); return;
+    }
     S.tx += cur.x - prev.x; S.ty += cur.y - prev.y; setFollow(false);
     ptrs.set(e.pointerId, cur); viewChanged();
   } else if (ptrs.size === 2) {
@@ -1070,7 +1207,7 @@ function endPtr(e) {
   if (ptrs.size === 0 && gest) {
     if (!gest.moved && !gest.long && Date.now() - gest.t < 500 && e.type === 'pointerup') {
       const now = Date.now();
-      if (now - lastTapAt < 300) { lastTapAt = 0; hideTapChip(); zoomAt(2, e.clientX, e.clientY); }
+      if (!S.meas && now - lastTapAt < 300) { lastTapAt = 0; hideTapChip(); zoomAt(2, e.clientX, e.clientY); }
       else { lastTapAt = now; handleTap(e.clientX, e.clientY); }
     }
     gest = null;
@@ -1086,10 +1223,37 @@ function hitPoint(x, y) {
   for (const p of S.points) { const s = ll2s(p.lat, p.lon); if (!s) continue; const d = Math.hypot(s[0] - x, s[1] - 20 - y); if (d < bd) { bd = d; best = p; } }
   return best;
 }
+function hitVertex(x, y) {
+  if (!S.meas) return null;
+  let best = null, bd = 24;
+  S.meas.pts.forEach((p, i) => { const s = ll2s(p[0], p[1]); const d = Math.hypot(s[0] - x, s[1] - y); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+function segDist(px, py, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+  const t = L ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / L)) : 0;
+  return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy);
+}
+function hitShape(x, y) {
+  for (let k = S.shapes.length - 1; k >= 0; k--) {
+    const sh = S.shapes[k], ss = sh.pts.map((p) => ll2s(p[0], p[1]));
+    const n = ss.length, segs = sh.type === 'area' ? n : n - 1;
+    for (let i = 0; i < segs; i++) if (segDist(x, y, ss[i], ss[(i + 1) % n]) < 12) return sh;
+    if (sh.type === 'area' && n >= 3) {
+      let ins = false;
+      for (let i = 0, j = n - 1; i < n; j = i++) { const [xi, yi] = ss[i], [xj, yj] = ss[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) ins = !ins; }
+      if (ins) return sh;
+    }
+  }
+  return null;
+}
 function handleTap(x, y) {
   if (!S.geo) return;
+  if (S.meas) { const ll = s2ll(x, y); if (ll) { S.meas.pts.push(ll); updateMeasBar(); requestDraw(); } return; }
   const p = hitPoint(x, y);
   if (p) { openPoint(p.id); return; }
+  const sh = hitShape(x, y);
+  if (sh) { openShape(sh.id); return; }
   const ll = s2ll(x, y); if (!ll) return;
   const ch = $('#tapChip');
   ch.innerHTML = `<span>${esc(fmtCoord(ll[0], ll[1], S.coordMode))}${S.fix ? '<br>' + esc(fmtDist(Geo.dist(S.fix.lat, S.fix.lon, ll[0], ll[1]))) + ' de você, ' + Math.round(Geo.bearing(S.fix.lat, S.fix.lon, ll[0], ll[1])) + '° ' + Geo.card(Geo.bearing(S.fix.lat, S.fix.lon, ll[0], ll[1])) : ''}</span><button class="btn sm primary" id="tapMark">Marcar aqui</button>`;
@@ -1120,7 +1284,7 @@ function onFix(p) {
   S.accHist.push([Date.now(), c.accuracy]); if (S.accHist.length > 120) S.accHist.shift();
   if (S.rec) addTrackPoint(S.fix);
   if (S.follow) centerOn(S.fix.lat, S.fix.lon);
-  updateGpsUI(); updateNavHud(); requestDraw();
+  updateGpsUI(); updateNavHud(); requestDraw(); maybeSuggest();
   if (sheetUpdate) sheetUpdate();
 }
 function onGpsErr(e) {
@@ -1152,6 +1316,23 @@ function updateGpsUI() {
   if (S.rec) s += ' · ● gravando';
   t.textContent = s;
 }
+// sugere o mapa guardado onde você está, quando sai do mapa aberto
+let lastSuggestCheck = 0;
+function maybeSuggest() {
+  if (!S.fix || Date.now() - lastSuggestCheck < 5000) return;
+  lastSuggestCheck = Date.now();
+  if (S.geo && insidePage(S.fix.lat, S.fix.lon)) { hideSuggest(); return; }
+  const c = mapsAt(S.fix.lat, S.fix.lon).filter((h) => !(S.map && h.rec.id === S.map.id && h.page === S.pageNum) && !S.suggestOff.has(h.rec.id + ':' + h.page));
+  const el = $('#suggest');
+  if (!c.length) { el.hidden = true; return; }
+  const h = c[0];
+  const same = S.map && h.rec.id === S.map.id;
+  el.innerHTML = `<span>Você está ${same ? 'na <b>página ' + h.page + '</b> deste PDF' : 'no mapa <b>' + esc(h.rec.name) + '</b>'}</span><button class="btn sm primary" id="sgOpen">Abrir</button><button class="x" id="sgX" aria-label="Fechar">×</button>`;
+  el.hidden = false;
+  $('#sgOpen').onclick = async () => { el.hidden = true; if (same) await showPage(h.page); else { h.rec.page = h.page; h.rec.view = null; await loadMap(h.rec); } setFollow(true); if (S.fix) centerOn(S.fix.lat, S.fix.lon); };
+  $('#sgX').onclick = () => { S.suggestOff.add(h.rec.id + ':' + h.page); el.hidden = true; };
+}
+function hideSuggest() { $('#suggest').hidden = true; }
 function setFollow(v) { if (S.follow === v) return; S.follow = v; updateGpsUI(); }
 function currentHeading() {
   const f = S.fix;
@@ -1277,7 +1458,133 @@ function drawSpark() {
 }
 
 /* ===================== PONTOS ===================== */
-async function loadPoints() { S.points = (await DB.all('points')).sort((a, b) => a.created - b.created); S.tracks = await DB.all('tracks'); }
+async function loadPoints() {
+  S.points = (await DB.all('points')).sort((a, b) => a.created - b.created);
+  S.tracks = await DB.all('tracks');
+  S.shapes = (await DB.all('shapes')).sort((a, b) => a.created - b.created);
+}
+
+/* ===================== MEDIR / DESENHAR ÁREA ===================== */
+function polyArea(pts) { // m², em projeção transversa local (precisa para áreas de campo)
+  if (pts.length < 3) return 0;
+  const lon0 = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  const tm = Geo.TM(Geo.DATUMS.sirgas, lon0, 0, 1, 0, 0);
+  const xy = pts.map((p) => tm.fwd(p[0], p[1]));
+  let a = 0; for (let i = 0, j = xy.length - 1; i < xy.length; j = i++) a += (xy[j][0] + xy[i][0]) * (xy[j][1] - xy[i][1]);
+  return Math.abs(a / 2);
+}
+function pathLen(pts, closed) {
+  let d = 0; for (let i = 1; i < pts.length; i++) d += Geo.dist(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+  if (closed && pts.length >= 3) d += Geo.dist(pts[pts.length - 1][0], pts[pts.length - 1][1], pts[0][0], pts[0][1]);
+  return d;
+}
+function fmtArea(a) {
+  if (a < 10000) return nf(a) + ' m²';
+  if (a < 1e6) return nf(a / 1e4, 4) + ' ha';
+  return nf(a / 1e4, 2) + ' ha';
+}
+function fmtArea2(a) { return a < 10000 ? nf(a / 1e4, 4) + ' ha' : a < 1e6 ? nf(a) + ' m²' : nf(a / 1e6, 3) + ' km²'; }
+function measures(pts, type) {
+  if (type === 'area') return { area: polyArea(pts), perim: pathLen(pts, true), n: pts.length };
+  return { len: pathLen(pts, false), n: pts.length };
+}
+function shapeSummary(sh, short) {
+  const m = measures(sh.pts, sh.type);
+  if (sh.type === 'area') return short ? fmtArea(m.area) : fmtArea(m.area) + ' (' + fmtArea2(m.area) + ') · perímetro ' + fmtDist(m.perim);
+  return fmtDist(m.len);
+}
+function startMeasure(type, pts, editId, color) {
+  if (!S.geo) { toast('Abra um mapa georreferenciado para medir.'); return; }
+  closeSheet(); hideTapChip();
+  S.meas = { type: type || lsGet('measType', 'area'), pts: pts ? pts.map((p) => p.slice()) : [], editId: editId || null, color };
+  document.body.classList.add('measuring');
+  updateMeasBar(); requestDraw();
+}
+function stopMeasure() { S.meas = null; document.body.classList.remove('measuring'); $('#measBar').hidden = true; requestDraw(); }
+function updateMeasBar() {
+  const el = $('#measBar'), m = S.meas;
+  if (!m) { el.hidden = true; return; }
+  const v = measures(m.pts, m.type);
+  let val;
+  if (m.type === 'area') val = v.n < 3 ? `<span class="mval">Área: —<small>Toque no mapa para marcar os cantos (mín. 3). Arraste um ponto para ajustar.</small></span>`
+    : `<span class="mval">${fmtArea(v.area)} <span style="color:var(--muted);font-size:.85rem">(${fmtArea2(v.area)})</span><small>Perímetro ${fmtDist(v.perim)} · ${v.n} vértices</small></span>`;
+  else val = v.n < 2 ? `<span class="mval">Distância: —<small>Toque no mapa para marcar o trajeto. Arraste um ponto para ajustar.</small></span>`
+    : `<span class="mval">${fmtDist(v.len)}<small>${v.n} pontos · ${v.n - 1} trecho(s)</small></span>`;
+  el.innerHTML = `<div class="mrow"><div class="seg" id="mType"><button data-k="area" class="${m.type === 'area' ? 'sel' : ''}">Área</button><button data-k="line" class="${m.type === 'line' ? 'sel' : ''}">Distância</button></div>
+      <span class="hint" style="margin:0">${m.editId ? 'Editando' : 'Medir'}</span><button class="x" id="mClose" aria-label="Sair">×</button></div>
+    <div>${val}</div>
+    <div class="mrow"><button class="btn sm" id="mUndo" ${m.pts.length ? '' : 'disabled'}>↶ Desfazer</button><button class="btn sm" id="mGps">+ Minha posição</button><button class="btn sm" id="mClear" ${m.pts.length ? '' : 'disabled'}>Limpar</button><button class="btn sm primary" id="mSave" ${(m.type === 'area' ? m.pts.length >= 3 : m.pts.length >= 2) ? '' : 'disabled'}>Salvar</button></div>`;
+  el.hidden = false;
+  $('#mType').onclick = (e) => { const k = e.target.dataset.k; if (k && k !== m.type) { m.type = k; lsSet('measType', k); updateMeasBar(); requestDraw(); } };
+  $('#mClose').onclick = () => { if (m.pts.length >= 2 && !m.editId && !confirmInline($('#mClose'), '?')) { toast('Toque de novo no × para sair sem salvar.'); return; } stopMeasure(); };
+  $('#mUndo').onclick = () => { m.pts.pop(); updateMeasBar(); requestDraw(); };
+  $('#mClear').onclick = () => { if (!confirmInline($('#mClear'), 'Confirmar')) return; m.pts = []; updateMeasBar(); requestDraw(); };
+  $('#mGps').onclick = () => {
+    if (!S.fix) { if (S.watch == null) startGPS(); toast('Sem posição do GPS ainda.'); return; }
+    m.pts.push([S.fix.lat, S.fix.lon]); updateMeasBar(); requestDraw(); toast('Ponto adicionado na sua posição (± ' + nf(S.fix.acc) + ' m)');
+  };
+  $('#mSave').onclick = saveMeasure;
+}
+function nextShapeName(type) {
+  const prefix = type === 'area' ? 'Área ' : 'Linha ';
+  let n = 0; S.shapes.forEach((sh) => { const r = new RegExp('^' + prefix + '(\\d+)$').exec(sh.name || ''); if (r) n = Math.max(n, +r[1]); });
+  return prefix + String(n + 1).padStart(2, '0');
+}
+async function saveMeasure() {
+  const m = S.meas; if (!m) return;
+  let sh = m.editId ? S.shapes.find((x) => x.id === m.editId) : null;
+  if (sh) { sh.pts = m.pts; sh.type = m.type; sh.updated = Date.now(); }
+  else {
+    sh = { id: uid(), type: m.type, name: nextShapeName(m.type), notes: '', color: m.type === 'area' ? COLORS[2] : COLORS[3], pts: m.pts, created: Date.now(), updated: Date.now(), mapName: S.map ? S.map.name : '' };
+    S.shapes.push(sh);
+  }
+  await DB.put('shapes', sh); persistStorage();
+  const isNew = !m.editId;
+  stopMeasure(); openShape(sh.id, isNew);
+}
+function openShape(id, isNew) {
+  const sh = S.shapes.find((x) => x.id === id); if (!sh) return;
+  const m = measures(sh.pts, sh.type);
+  const html = `
+    <div class="label">Nome</div>
+    <input type="text" id="shName" value="${esc(sh.name)}" maxlength="80">
+    <div class="label">Anotações</div>
+    <textarea id="shNotes" placeholder="Uso do solo, proprietário, observações…">${esc(sh.notes)}</textarea>
+    <div class="label">Cor</div>
+    <div class="colors" id="shColors">${COLORS.map((c) => `<button data-c="${c}" style="background:${c}" class="${c === sh.color ? 'sel' : ''}" aria-label="Cor"></button>`).join('')}</div>
+    <div class="label">Medidas</div>
+    <dl class="kv">
+      ${sh.type === 'area' ? `<dt>Área</dt><dd>${nf(m.area, 1)} m²</dd><dt>Hectares</dt><dd>${nf(m.area / 1e4, 4)} ha</dd>${m.area >= 1e5 ? `<dt>km²</dt><dd>${nf(m.area / 1e6, 4)} km²</dd>` : ''}<dt>Perímetro</dt><dd>${fmtDist(m.perim)}</dd>`
+        : `<dt>Comprimento</dt><dd>${fmtDist(m.len)} (${nf(m.len, 1)} m)</dd>`}
+      <dt>Vértices</dt><dd>${sh.pts.length}</dd>
+      <dt>Criado</dt><dd>${fmtDate(sh.created)}</dd>
+    </dl>
+    <p class="hint">Área calculada no elipsoide SIRGAS 2000 (projeção local), como num GIS.</p>
+    <div class="row stretch" style="margin-top:16px">
+      <button class="btn primary" id="shSave">Salvar</button>
+      <button class="btn" id="shEdit">Editar forma</button>
+    </div>
+    <div class="row stretch" style="margin-top:8px">
+      <button class="btn" id="shCenter">Ver no mapa</button>
+      <button class="btn danger" id="shDel">Excluir</button>
+    </div>`;
+  const s = openSheet('shape', (isNew ? 'Nova ' : '') + (sh.type === 'area' ? 'área' : 'medição de distância'), html);
+  const save = async (quiet) => { sh.name = $('#shName').value.trim() || sh.name; sh.notes = $('#shNotes').value; sh.updated = Date.now(); await DB.put('shapes', sh); requestDraw(); if (!quiet) { toast('Salvo'); closeSheet(); } };
+  $('#shColors').onclick = (e) => { const c = e.target.dataset.c; if (!c) return; sh.color = c; s.querySelectorAll('#shColors button').forEach((b) => b.classList.toggle('sel', b.dataset.c === c)); requestDraw(); };
+  $('#shSave').onclick = () => save(false);
+  $('#shEdit').onclick = async () => { await save(true); startMeasure(sh.type, sh.pts, sh.id); };
+  $('#shCenter').onclick = async () => { await save(true); closeSheet(); setFollow(false); fitShape(sh); };
+  $('#shDel').onclick = async () => { if (!confirmInline($('#shDel'), 'Toque de novo para excluir')) return; await DB.del('shapes', sh.id); S.shapes = S.shapes.filter((x) => x.id !== sh.id); closeSheet(); requestDraw(); toast('Excluído'); };
+}
+function fitShape(sh) {
+  if (!S.geo || !sh.pts.length) return;
+  const ms = sh.pts.map((p) => { const [px, py] = S.geo.toPdf(p[0], p[1]); return pdf2map(px, py); });
+  const xs = ms.map((q) => q[0]), ys = ms.map((q) => q[1]);
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+  const z = Math.max(minZ(), Math.min(maxZ(), Math.min((S.W - 60) / Math.max(w, 1), (S.H - 260) / Math.max(h, 1))));
+  S.z = z; S.tx = S.W / 2 - (Math.min(...xs) + w / 2) * z; S.ty = S.H / 2 - (Math.min(...ys) + h / 2) * z; viewChanged();
+}
+$('#btnMeasure').onclick = () => { if (S.meas) stopMeasure(); else startMeasure(); };
 function nextName(prefix) {
   let n = 0; const re = new RegExp('^' + prefix + '\\s?(\\d+)$');
   S.points.forEach((p) => { const m = re.exec(p.name || ''); if (m) n = Math.max(n, +m[1]); });
@@ -1395,16 +1702,19 @@ function openPointsList() {
       <span class="hint" style="margin:0">${nf(S.points.length)} ponto(s)</span>
     </div>
     <div style="margin-top:12px">${S.points.length ? `<div class="list">${items}</div>` : '<p class="note">Nenhum ponto ainda. Use <b>Marcar</b> para gravar sua posição, <b>Foto</b> para fotografar o local, ou toque e segure no mapa.</p>'}</div>
-    <div class="label">Exportar pontos, fotos e trilhas</div>
+    <div class="label">Áreas e medições</div>
+    ${S.shapes.length ? `<div class="list">${S.shapes.slice().sort((a, b) => b.created - a.created).map((sh) => `<button class="item" data-shape="${esc(sh.id)}"><span class="swatch" style="background:${esc(sh.color)};border-radius:${sh.type === 'area' ? '3px' : '50%'}"></span><span class="grow"><span class="t" style="display:block">${esc(sh.name)}</span><span class="s" style="display:block">${esc(sh.notes ? sh.notes.split('\n')[0] : (sh.type === 'area' ? 'Área' : 'Distância'))}</span></span><span class="r">${esc(shapeSummary(sh, true))}</span></button>`).join('')}</div>` : '<p class="note">Nenhuma área ainda. Use <b>Medir</b> na barra de baixo para desenhar uma área ou medir uma distância.</p>'}
+    <div class="label">Exportar pontos, áreas, fotos e trilhas</div>
     <div class="row stretch">
       <button class="btn" data-exp="kmz">KMZ (Google Earth, com fotos)</button>
       <button class="btn" data-exp="gpx">GPX (GPS, Garmin)</button>
       <button class="btn" data-exp="geojson">GeoJSON + fotos (.zip)</button>
       <button class="btn" data-exp="csv">Planilha CSV</button>
     </div>
-    <p class="hint">O KMZ abre no Google Earth e no QGIS com as fotos dentro. O GeoJSON vai num .zip com a pasta de fotos. Trilhas gravadas: ${nf(S.tracks.length)}.</p>
+    <p class="hint">Áreas e linhas vão junto em todos os formatos. O KMZ abre no Google Earth e no QGIS com as fotos dentro. O GeoJSON vai num .zip com a pasta de fotos. Trilhas gravadas: ${nf(S.tracks.length)}.</p>
     ${S.tracks.length ? `<div class="label">Trilhas</div><div class="list">${S.tracks.slice().sort((a, b) => b.created - a.created).map((t) => `<div class="item" style="cursor:default"><span class="grow"><span class="t" style="display:block">${esc(t.name)}</span><span class="s" style="display:block">${fmtDist(trackLength(t.pts))} · ${nf(t.pts.length)} pontos</span></span><button class="btn sm danger" data-deltrack="${esc(t.id)}">Excluir</button></div>`).join('')}</div>` : ''}`;
-  const s = openSheet('points', 'Pontos marcados', html);
+  const s = openSheet('points', 'Pontos e áreas', html);
+  s.querySelectorAll('[data-shape]').forEach((b) => (b.onclick = () => { const sh = S.shapes.find((x) => x.id === b.dataset.shape); closeSheet(); setFollow(false); if (sh) fitShape(sh); openShape(b.dataset.shape); }));
   s.querySelectorAll('.item[data-id]').forEach((b) => (b.onclick = () => { const p = S.points.find((q) => q.id === b.dataset.id); closeSheet(); setFollow(false); if (p && S.geo) centerOn(p.lat, p.lon); openPoint(b.dataset.id); }));
   $('#sortSeg').onclick = (e) => { const k = e.target.dataset.k; if (k) { if (k === 'dist' && !f) toast('Sem posição do GPS para ordenar por distância.'); lsSet('sortBy', k); openPointsList(); } };
   s.querySelectorAll('[data-exp]').forEach((b) => (b.onclick = () => doExport(b.dataset.exp)));
@@ -1520,7 +1830,7 @@ async function collectPhotos(dir) {
   return { files: out, names };
 }
 async function doExport(kind) {
-  if (!S.points.length && !S.tracks.length) { toast('Nada para exportar ainda.'); return; }
+  if (!S.points.length && !S.tracks.length && !S.shapes.length) { toast('Nada para exportar ainda.'); return; }
   busy('Preparando arquivo…');
   try {
     const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
@@ -1544,12 +1854,25 @@ async function doExport(kind) {
         for (const t of tracks) k += `<Placemark><name>${xml(t.name)}</name><styleUrl>#trk</styleUrl><LineString><tessellate>1</tessellate><coordinates>${t.pts.map((q) => q[1] + ',' + q[0] + (q[2] != null ? ',' + q[2] : '')).join(' ')}</coordinates></LineString></Placemark>\n`;
         k += '</Folder>\n';
       }
+      if (S.shapes.length) {
+        const kc = (h, a) => a + h.slice(5, 7) + h.slice(3, 5) + h.slice(1, 3);
+        k += '<Folder><name>Áreas e medições</name>\n';
+        for (const sh of S.shapes) {
+          const c = sh.color || COLORS[3], coords = sh.pts.concat(sh.type === 'area' ? [sh.pts[0]] : []).map((q) => q[1] + ',' + q[0]).join(' ');
+          const desc = `${esc(sh.notes).replace(/\n/g, '<br>')}${sh.notes ? '<br>' : ''}${esc(shapeSummary(sh))}`;
+          k += `<Placemark><name>${xml(sh.name)}</name><description><![CDATA[${desc}]]></description><Style><LineStyle><color>${kc(c, 'ff')}</color><width>3</width></LineStyle><PolyStyle><color>${kc(c, '55')}</color></PolyStyle></Style>`;
+          k += sh.type === 'area' ? `<Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>${coords}</coordinates></LinearRing></outerBoundaryIs></Polygon>` : `<LineString><tessellate>1</tessellate><coordinates>${coords}</coordinates></LineString>`;
+          k += '</Placemark>\n';
+        }
+        k += '</Folder>\n';
+      }
       k += '</Document></kml>';
       const zip = await makeZip([{ name: 'doc.kml', data: k }, ...files.map((f) => ({ name: f.name, data: f.data }))]);
       await saveFile(new Blob([zip], { type: 'application/vnd.google-earth.kmz' }), base + '.kmz');
     } else if (kind === 'gpx') {
       let g = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Mapa GeoPDF de Campo ${APP_VERSION}" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${xml(base)}</name><time>${iso(Date.now())}</time></metadata>\n`;
       for (const p of S.points) g += `<wpt lat="${p.lat}" lon="${p.lon}">${p.alt != null ? `<ele>${p.alt}</ele>` : ''}<time>${iso(p.created)}</time><name>${xml(p.name)}</name>${(p.photoIds || []).length ? `<cmt>${p.photoIds.length} foto(s)</cmt>` : ''}${p.notes ? `<desc>${xml(p.notes)}</desc>` : ''}</wpt>\n`;
+      for (const sh of S.shapes) g += `<rte><name>${xml(sh.name)}</name><desc>${xml((sh.type === 'area' ? 'Área: ' : 'Distância: ') + shapeSummary(sh) + (sh.notes ? ' · ' + sh.notes : ''))}</desc>${sh.pts.concat(sh.type === 'area' ? [sh.pts[0]] : []).map((q) => `<rtept lat="${q[0]}" lon="${q[1]}"></rtept>`).join('')}</rte>\n`;
       for (const t of tracks) g += `<trk><name>${xml(t.name)}</name><trkseg>${t.pts.map((q) => `<trkpt lat="${q[0]}" lon="${q[1]}">${q[2] != null ? `<ele>${q[2]}</ele>` : ''}<time>${iso(q[3])}</time></trkpt>`).join('')}</trkseg></trk>\n`;
       g += '</gpx>';
       await saveFile(new Blob([g], { type: 'application/gpx+xml' }), base + '.gpx');
@@ -1559,6 +1882,12 @@ async function doExport(kind) {
       for (const p of S.points) fc.features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: p.alt != null ? [p.lon, p.lat, p.alt] : [p.lon, p.lat] },
         properties: { nome: p.name, notas: p.notes, cor: p.color, criado: iso(p.created), origem: p.source, precisao_m: p.acc, altitude_m: p.alt, utm: Geo.utmStr(p.lat, p.lon), mapa: p.mapName, fotos: (p.photoIds || []).map((id) => names[id]).filter(Boolean) } });
       for (const t of tracks) fc.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: t.pts.map((q) => (q[2] != null ? [q[1], q[0], q[2]] : [q[1], q[0]])) }, properties: { nome: t.name, tipo: 'trilha', inicio: iso(t.created), comprimento_m: Math.round(trackLength(t.pts)) } });
+      for (const sh of S.shapes) {
+        const m = measures(sh.pts, sh.type), ring = sh.pts.map((q) => [q[1], q[0]]);
+        fc.features.push({ type: 'Feature', geometry: sh.type === 'area' ? { type: 'Polygon', coordinates: [ring.concat([ring[0]])] } : { type: 'LineString', coordinates: ring },
+          properties: sh.type === 'area' ? { nome: sh.name, tipo: 'area', notas: sh.notes, cor: sh.color, area_m2: +m.area.toFixed(2), area_ha: +(m.area / 1e4).toFixed(4), perimetro_m: +m.perim.toFixed(2), criado: iso(sh.created) }
+            : { nome: sh.name, tipo: 'distancia', notas: sh.notes, cor: sh.color, comprimento_m: +m.len.toFixed(2), criado: iso(sh.created) } });
+      }
       const photosJson = files.map((f) => ({ arquivo: f.name, ponto: f.p.name, lat: f.ph.lat, lon: f.ph.lon, precisao_m: f.ph.acc, data: iso(f.ph.taken) }));
       const zip = await makeZip([{ name: base + '.geojson', data: JSON.stringify(fc, null, 1) }, { name: 'fotos.json', data: JSON.stringify(photosJson, null, 1) }, ...files.map((f) => ({ name: f.name, data: f.data }))]);
       await saveFile(zip, base + '_geojson.zip');
@@ -1566,6 +1895,10 @@ async function doExport(kind) {
       const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
       const rows = [['nome', 'latitude', 'longitude', 'utm', 'altitude_m', 'precisao_m', 'origem', 'criado', 'fotos', 'notas'].join(';')];
       for (const p of S.points) rows.push([q(p.name), String(p.lat.toFixed(7)).replace('.', ','), String(p.lon.toFixed(7)).replace('.', ','), q(Geo.utmStr(p.lat, p.lon)), p.alt != null ? String(p.alt.toFixed(1)).replace('.', ',') : '', p.acc != null ? String(p.acc.toFixed(1)).replace('.', ',') : '', p.source, q(fmtDate(p.created)), (p.photoIds || []).length, q(p.notes)].join(';'));
+      if (S.shapes.length) {
+        rows.push('', ['area_ou_linha', 'tipo', 'area_m2', 'area_ha', 'perimetro_ou_comprimento_m', 'vertices', 'criado', 'notas'].join(';'));
+        for (const sh of S.shapes) { const m = measures(sh.pts, sh.type); rows.push([q(sh.name), sh.type === 'area' ? 'área' : 'distância', sh.type === 'area' ? m.area.toFixed(1).replace('.', ',') : '', sh.type === 'area' ? (m.area / 1e4).toFixed(4).replace('.', ',') : '', (sh.type === 'area' ? m.perim : m.len).toFixed(1).replace('.', ','), sh.pts.length, q(fmtDate(sh.created)), q(sh.notes)].join(';')); }
+      }
       await saveFile(new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv' }), base + '.csv');
     }
   } catch (e) { console.error(e); toast('Erro ao exportar: ' + (e.message || e), 5000); }
@@ -1587,14 +1920,17 @@ async function saveFile(blob, name) {
 
 /* ===================== MAPAS ===================== */
 async function openMaps() {
-  const maps = (await DB.all('maps')).sort((a, b) => b.added - a.added);
+  const here = new Set(S.fix ? mapsAt(S.fix.lat, S.fix.lon).map((h) => h.rec.id) : []);
+  const maps = (await refreshMapList()).slice().sort((a, b) => (here.has(b.id) - here.has(a.id)) || (b.added - a.added));
+  const totalMB = maps.reduce((a, m) => a + (m.size || 0), 0) / 1048576;
   let est = '';
   try { const e = await navigator.storage.estimate(); est = `Espaço usado neste aparelho: ${nf(e.usage / 1048576, 1)} MB de ${nf(e.quota / 1048576)} MB disponíveis.`; } catch {}
   const g = S.geo;
   const html = `
-    <button class="btn primary" id="mOpen" style="width:100%">Abrir PDF do aparelho</button>
-    <div class="label">Mapas guardados</div>
-    ${maps.length ? `<div class="list">${maps.map((m) => `<div class="item ${S.map && S.map.id === m.id ? 'cur' : ''}" data-id="${esc(m.id)}"><span class="grow"><span class="t" style="display:block">${esc(m.name)}</span><span class="s" style="display:block">${nf(m.size / 1048576, 1)} MB · ${fmtDate(m.added)}</span></span><button class="btn sm danger" data-del="${esc(m.id)}">Excluir</button></div>`).join('')}</div>` : '<p class="note">Nenhum mapa ainda.</p>'}
+    <button class="btn primary" id="mOpen" style="width:100%">Adicionar PDFs (pode escolher vários)</button>
+    <div class="label">Mapas guardados · ${maps.length} (${nf(totalMB, 1)} MB)</div>
+    ${maps.length ? `<div class="list">${maps.map((m) => `<div class="item ${S.map && S.map.id === m.id ? 'cur' : ''}" data-id="${esc(m.id)}"><span class="grow"><span class="t" style="display:block">${esc(m.name)}</span><span class="s" style="display:block">${here.has(m.id) ? '<b style="color:var(--accent)">● você está aqui</b> · ' : ''}${m.cover ? (m.cover.length ? 'georref.' : 'sem georref.') + ' · ' : ''}${nf(m.size / 1048576, 1)} MB · ${fmtDate(m.added)}</span></span><button class="btn sm danger" data-del="${esc(m.id)}">Excluir</button></div>`).join('')}</div>` : '<p class="note">Nenhum mapa ainda.</p>'}
+    <p class="hint">Não há limite de quantidade: o espaço depende só da memória livre do celular. Com o GPS ligado, o app avisa quando você entra na área de outro mapa guardado.</p>
     ${S.map ? `<div class="label">Mapa aberto</div>
       <dl class="kv">
         <dt>Arquivo</dt><dd>${esc(S.map.name)}</dd>
@@ -1607,7 +1943,8 @@ async function openMaps() {
       ${!g ? '<p class="note warn">Esta página não tem georreferência gravada no PDF. Exporte o mapa como GeoPDF (no QGIS: Projeto › Exportar › Exportar como PDF, com “Criar PDF georreferenciado” marcado).</p>' : ''}` : ''}
     <div class="label">Ajuda</div>
     <div class="note">
-      <b>Como usar:</b> abra o PDF, ligue o GPS no botão de alvo (à direita). Toque e segure no mapa para marcar um ponto em qualquer lugar; toque no mapa para ver a coordenada. Use dois dedos para aproximar.<br><br>
+      <b>Como usar:</b> adicione um ou vários PDFs, ligue o GPS no botão de alvo (à direita). Toque e segure no mapa para marcar um ponto em qualquer lugar; toque no mapa para ver a coordenada. Use dois dedos para aproximar.<br><br>
+      <b>Medir:</b> toque em Medir, escolha Área ou Distância e toque no mapa para marcar os vértices (ou use “+ Minha posição” andando pelo terreno). Arraste um vértice para corrigir. Salve para guardar e exportar.<br><br>
       <b>Sem internet:</b> depois de aberto uma vez, o mapa, os pontos e as fotos ficam guardados neste aparelho e no navegador. Não limpe os dados do navegador sem exportar antes.<br><br>
       <b>GPS:</b> o navegador só libera a localização em páginas <b>https</b>. Se o GPS não ligar ao abrir o arquivo direto do celular, publique o arquivo num endereço https (por exemplo, GitHub Pages ou Netlify) e abra por lá.
     </div>
@@ -1616,11 +1953,12 @@ async function openMaps() {
   $('#mOpen').onclick = () => { closeSheet(); $('#filePdf').click(); };
   s.querySelectorAll('.item[data-id]').forEach((el) => (el.onclick = async (e) => {
     if (e.target.closest('[data-del]')) return;
-    const m = maps.find((x) => x.id === el.dataset.id); closeSheet(); if (m && (!S.map || S.map.id !== m.id)) loadMap(m);
+    const m = maps.find((x) => x.id === el.dataset.id); closeSheet();
+    if (m && (!S.map || S.map.id !== m.id)) { const h = S.fix ? mapsAt(S.fix.lat, S.fix.lon).find((x) => x.rec.id === m.id) : null; if (h) { m.page = h.page; } await loadMap(m); }
   }));
   s.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
     if (!confirmInline(b, 'Confirmar')) return;
-    const id = b.dataset.del; await DB.del('maps', id); await DB.del('blobs', id);
+    const id = b.dataset.del; await DB.del('maps', id); await DB.del('blobs', id); await refreshMapList();
     if (S.map && S.map.id === id) { S.map = null; S.pdf = null; S.page = null; S.base = null; S.detail = null; S.geo = null; S.vp1 = null; $('#empty').hidden = false; updateTitle(); requestDraw(); }
     openMaps();
   }));
@@ -1628,7 +1966,7 @@ async function openMaps() {
 function mapCenterLL() { try { return s2ll(S.W / 2, S.H / 2); } catch { return null; } }
 $('#btnMaps').onclick = openMaps;
 $('#btnOpenEmpty').onclick = () => $('#filePdf').click();
-$('#filePdf').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; openPdfFile(f); };
+$('#filePdf').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; openPdfFiles(f); };
 $('#btnPage').onclick = () => {
   if (!S.pdf) return;
   const n = S.pdf.numPages;
@@ -1650,6 +1988,7 @@ async function persistStorage() { try { if (navigator.storage && navigator.stora
     w.textContent = 'Atenção: esta página não está em https, então o navegador pode bloquear o GPS.';
   }
   try { await loadPoints(); } catch (e) { console.warn(e); }
+  await refreshMapList();
   const last = lsGet('lastMap', null);
   if (last) {
     try {
