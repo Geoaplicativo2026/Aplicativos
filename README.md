@@ -2,7 +2,7 @@
 
 ## Mapa GeoPDF de Campo
 
-App web para abrir GeoPDFs e ver a posição GPS no celular. Versão 1.1: vários PDFs guardados (o app avisa quando você entra na área de outro mapa) e ferramenta para desenhar áreas e medir distâncias.
+App web para abrir GeoPDFs e ver a posição GPS no celular. Versão 1.2: imagem de satélite ao fundo (Esri World Imagery), vários PDFs guardados e ferramenta para desenhar áreas e medir distâncias.
 
 Abrir: https://geoaplicativo2026.github.io/Aplicativos/
 

@@ -73,6 +73,10 @@ button { font: inherit; color: inherit; }
 .chip { pointer-events: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 99px; padding: 5px 12px 5px 10px; font-size: 0.82rem; box-shadow: var(--shadow); display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-variant-numeric: tabular-nums; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.q1 { background: #1e9e5a; } .dot.q2 { background: #7cb342; } .dot.q3 { background: #e0a100; } .dot.q4 { background: #e65100; } .dot.q5 { background: #c62828; }
+.attrib { position: fixed; right: max(6px, env(safe-area-inset-right)); bottom: calc(env(safe-area-inset-bottom, 0px) + 64px); z-index: 4; font-size: 0.62rem; color: #222; background: rgba(255,255,255,.75); padding: 1px 6px; border-radius: 4px; pointer-events: none; max-width: 70%; text-align: right; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.check { display: flex; gap: 10px; align-items: center; padding: 8px 0; cursor: pointer; }
+.check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
 .scale { pointer-events: none; font-size: 0.72rem; font-family: var(--font-mono); color: var(--fg); background: color-mix(in srgb, var(--surface) 80%, transparent); padding: 2px 6px 3px; border-radius: 4px; }
 .scale .bar { height: 5px; border: 2px solid var(--fg); border-top: 0; margin-top: 1px; }
 .nav-hud { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 66px); left: 50%; transform: translateX(-50%); z-index: 4; background: var(--accent); color: var(--accent-fg); border-radius: 12px; padding: 6px 8px 6px 14px; box-shadow: var(--shadow); display: flex; align-items: center; gap: 10px; font-size: 0.9rem; max-width: calc(100% - 24px); }
@@ -215,7 +219,9 @@ body.measuring .nav-hud, body.measuring .tapchip, body.measuring .suggest { disp
   <div class="scale" id="scale" hidden><span id="scaleTxt"></span><div class="bar" id="scaleBar"></div></div>
 </div>
 
+<div class="attrib" id="attrib" hidden>Imagens © Esri, Maxar, Earthstar Geographics</div>
 <div class="fab-col">
+  <button class="fab" id="btnLayers" aria-label="Camadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg></button>
   <button class="fab" id="btnZoomIn" aria-label="Aproximar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
   <button class="fab" id="btnZoomOut" aria-label="Afastar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
   <button class="fab" id="btnFit" aria-label="Ver mapa inteiro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -314,7 +320,7 @@ body.measuring .nav-hud, body.measuring .tapchip, body.measuring .suggest { disp
    Mapa GeoPDF de Campo · v1.0
    Tudo roda no aparelho: o PDF, os pontos e as fotos ficam no IndexedDB.
    ===================================================================== */
-const APP_VERSION = '1.1';
+const APP_VERSION = '1.2';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -806,6 +812,7 @@ const S = {
   rec: null, tracks: [], navTo: null,
   mapList: [], shapes: [], meas: null, suggestOff: new Set(),
   coordMode: lsGet('coordMode', 'dd'),
+  layers: Object.assign({ base: 'sat', labels: false, pdfAlpha: 1, clip: true }, lsGet('layers', {})),
 };
 const canvas = $('#map'), ctx = canvas.getContext('2d');
 
@@ -987,18 +994,114 @@ function draw() {
   const d = S.dpr;
   ctx.setTransform(d, 0, 0, d, 0, 0);
   ctx.fillStyle = getComputedStyle(document.body).backgroundColor; ctx.fillRect(0, 0, S.W, S.H);
-  if (S.base) {
-    ctx.save(); ctx.imageSmoothingQuality = 'high';
-    ctx.translate(S.tx, S.ty); const k = S.z / S.baseScale; ctx.scale(k, k);
-    ctx.drawImage(S.base, 0, 0); ctx.restore();
+  const Ly = S.layers, sat = S.geo && Ly.base === 'sat';
+  if (sat) drawTiles(TILE_SAT, 1);
+  ctx.save();
+  ctx.globalAlpha = Ly.pdfAlpha;
+  if (sat && Ly.clip && S.geo.bbox) { // esconde as margens: mostra só a área georreferenciada do PDF
+    const b = S.geo.bbox;
+    ctx.beginPath();
+    [[b[0], b[1]], [b[0], b[3]], [b[2], b[3]], [b[2], b[1]]].forEach(([x, y], i) => { const [mx, my] = pdf2map(x, y); const [sx, sy] = m2s(mx, my); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    ctx.closePath(); ctx.clip();
   }
-  if (S.detail) {
-    const D = S.detail, k = S.z / D.z;
-    ctx.save(); ctx.translate(S.tx - D.tx * k, S.ty - D.ty * k); ctx.scale(k / d, k / d); ctx.drawImage(D.canvas, 0, 0); ctx.restore();
+  if (Ly.pdfAlpha > 0.01) {
+    if (S.base) {
+      ctx.save(); ctx.imageSmoothingQuality = 'high';
+      ctx.translate(S.tx, S.ty); const k = S.z / S.baseScale; ctx.scale(k, k);
+      ctx.drawImage(S.base, 0, 0); ctx.restore();
+    }
+    if (S.detail) {
+      const D = S.detail, k = S.z / D.z;
+      ctx.save(); ctx.translate(S.tx - D.tx * k, S.ty - D.ty * k); ctx.scale(k / d, k / d); ctx.drawImage(D.canvas, 0, 0); ctx.restore();
+    }
   }
+  ctx.restore();
+  if (S.geo && Ly.base === 'sat' && Ly.labels) drawTiles(TILE_LBL, 1);
+  $('#attrib').hidden = !sat;
   if (S.geo) drawOverlays();
   updateScale();
 }
+
+/* ===================== IMAGEM DE SATÉLITE (fundo) ===================== */
+const TILE_SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const TILE_LBL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
+const tileCache = new Map();
+let tileErrs = 0;
+function tileImg(tpl, z, x, y) {
+  const key = tpl.length + '/' + tpl.slice(-60) + z + '/' + x + '/' + y;
+  let t = tileCache.get(key);
+  if (t) return t;
+  t = { ok: false, bad: false, img: new Image() };
+  t.img.crossOrigin = 'anonymous';
+  t.img.onload = () => { t.ok = true; requestDraw(); };
+  t.img.onerror = () => { t.bad = true; tileErrs++; };
+  t.img.src = tpl.replace('{z}', z).replace('{y}', y).replace('{x}', x);
+  tileCache.set(key, t);
+  if (tileCache.size > 600) { const k0 = tileCache.keys().next().value; tileCache.delete(k0); }
+  return t;
+}
+const tileLat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
+const tileLon = (x, n) => x / n * 360 - 180;
+function drawTiles(tpl, alpha) {
+  if (!S.geo || !S.vp1) return;
+  // área visível em lat/long (amostra em grade, pois o mapa pode estar em outra projeção)
+  let la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+  for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
+    const ll = s2ll(S.W * i / 4, S.H * j / 4); if (!ll || !isFinite(ll[0])) continue;
+    la0 = Math.min(la0, ll[0]); la1 = Math.max(la1, ll[0]); lo0 = Math.min(lo0, ll[1]); lo1 = Math.max(lo1, ll[1]);
+  }
+  if (la0 > la1) return;
+  la0 = Math.max(-85, la0); la1 = Math.min(85, la1);
+  const c = s2ll(S.W / 2, S.H / 2), e = s2ll(S.W / 2 + 100, S.H / 2);
+  const mpp = Geo.dist(c[0], c[1], e[0], e[1]) / 100; if (!(mpp > 0)) return;
+  const dp = Math.min(S.dpr, 2);
+  let z = Math.round(Math.log2(156543.034 * Math.cos(c[0] * Math.PI / 180) * dp / mpp));
+  z = Math.max(2, Math.min(19, z));
+  const range = (zz) => { const n = 2 ** zz, tx = (lon) => Math.floor((lon + 180) / 360 * n), ty = (lat) => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
+    return { n, x0: Math.max(0, tx(lo0)), x1: Math.min(n - 1, tx(lo1)), y0: Math.max(0, ty(la1)), y1: Math.min(n - 1, ty(la0)) }; };
+  let r = range(z);
+  while (z > 2 && (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) > 120) { z--; r = range(z); }
+  ctx.save(); ctx.globalAlpha = alpha; ctx.imageSmoothingQuality = 'high';
+  for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) {
+    const n = r.n;
+    const nw = ll2s(tileLat(y, n), tileLon(x, n)), ne = ll2s(tileLat(y, n), tileLon(x + 1, n)), sw = ll2s(tileLat(y + 1, n), tileLon(x, n));
+    // escolhe a imagem: o próprio tile ou um "pai" já carregado (enquanto o detalhe chega)
+    let t = tileImg(tpl, z, x, y), sx = 0, sy = 0, sz = 256;
+    if (!t.ok) {
+      for (let up = 1; up <= 5 && z - up >= 0; up++) {
+        const k = 2 ** up, pt = tileCache.get(tpl.length + '/' + tpl.slice(-60) + (z - up) + '/' + Math.floor(x / k) + '/' + Math.floor(y / k));
+        if (pt && pt.ok) { t = pt; sz = 256 / k; sx = (x % k) * sz; sy = (y % k) * sz; break; }
+      }
+      if (!t.ok) { if (z > 6) tileImg(tpl, z - 3, x >> 3, y >> 3); continue; }
+    }
+    const pad = 0.6 / 256; // evita frestas entre tiles
+    ctx.save();
+    ctx.transform((ne[0] - nw[0]) / 256, (ne[1] - nw[1]) / 256, (sw[0] - nw[0]) / 256, (sw[1] - nw[1]) / 256, nw[0], nw[1]);
+    ctx.drawImage(t.img, sx, sy, sz, sz, -pad * 256, -pad * 256, 256 * (1 + 2 * pad), 256 * (1 + 2 * pad));
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function openLayers() {
+  const L = S.layers;
+  const html = `
+    <div class="label">Fundo</div>
+    <div class="seg" id="lyBase"><button data-k="none" class="${L.base === 'none' ? 'sel' : ''}">Nenhum</button><button data-k="sat" class="${L.base === 'sat' ? 'sel' : ''}">Imagem de satélite</button></div>
+    ${!S.geo ? '<p class="note warn">A imagem de satélite aparece quando um mapa georreferenciado está aberto.</p>' : ''}
+    <label class="check"><input type="checkbox" id="lyLabels" ${L.labels ? 'checked' : ''}> Nomes de lugares e limites sobre a imagem</label>
+    <div class="label">Transparência do PDF · <span id="lyAv">${Math.round(L.pdfAlpha * 100)}%</span> visível</div>
+    <input type="range" id="lyAlpha" min="0" max="100" step="5" value="${Math.round(L.pdfAlpha * 100)}">
+    <p class="hint">Diminua para ver a imagem de satélite por baixo do mapa. Em 0% só a imagem aparece.</p>
+    <label class="check"><input type="checkbox" id="lyClip" ${L.clip ? 'checked' : ''}> Esconder as margens do PDF (mostrar só a área do mapa)</label>
+    <p class="note">A imagem vem da internet (Esri World Imagery, as mesmas fontes de satélite usadas pelo Google Earth, como Maxar). Sem sinal de internet, só aparece o que já foi carregado nesta sessão; o PDF, os pontos e o GPS continuam funcionando.</p>`;
+  const sh = openSheet('layers', 'Camadas', html);
+  const save = () => { lsSet('layers', S.layers); requestDraw(); };
+  $('#lyBase').onclick = (e) => { const k = e.target.dataset.k; if (!k) return; L.base = k; sh.querySelectorAll('#lyBase button').forEach((b) => b.classList.toggle('sel', b.dataset.k === k)); save(); };
+  $('#lyLabels').onchange = (e) => { L.labels = e.target.checked; save(); };
+  $('#lyClip').onchange = (e) => { L.clip = e.target.checked; save(); };
+  $('#lyAlpha').oninput = (e) => { L.pdfAlpha = e.target.value / 100; $('#lyAv').textContent = e.target.value + '%'; save(); };
+}
+$('#btnLayers').onclick = openLayers;
 
 function drawOverlays() {
   // trilhas salvas (mais claras) e a trilha sendo gravada
@@ -1944,6 +2047,7 @@ async function openMaps() {
     <div class="label">Ajuda</div>
     <div class="note">
       <b>Como usar:</b> adicione um ou vários PDFs, ligue o GPS no botão de alvo (à direita). Toque e segure no mapa para marcar um ponto em qualquer lugar; toque no mapa para ver a coordenada. Use dois dedos para aproximar.<br><br>
+      <b>Imagem de satélite:</b> no botão de camadas (à direita, acima do +), ligue o fundo de satélite e diminua a transparência do PDF para comparar o mapa com a imagem.<br><br>
       <b>Medir:</b> toque em Medir, escolha Área ou Distância e toque no mapa para marcar os vértices (ou use “+ Minha posição” andando pelo terreno). Arraste um vértice para corrigir. Salve para guardar e exportar.<br><br>
       <b>Sem internet:</b> depois de aberto uma vez, o mapa, os pontos e as fotos ficam guardados neste aparelho e no navegador. Não limpe os dados do navegador sem exportar antes.<br><br>
       <b>GPS:</b> o navegador só libera a localização em páginas <b>https</b>. Se o GPS não ligar ao abrir o arquivo direto do celular, publique o arquivo num endereço https (por exemplo, GitHub Pages ou Netlify) e abra por lá.
