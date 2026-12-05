@@ -1,0 +1,1132 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f6e63">
+<title>Bússola Geológica</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #f5f6f4; --surface: #ffffff; --fg: #1c2321; --muted: #5d6865; --line: #d9dedb;
+  --accent: #0f6e63; --accent-soft: #e2f0ed; --warn: #9a5b00; --warn-soft: #fbf0dc; --bad: #a33a2b; --bad-soft: #f8e4e0;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121615; --surface: #1a201e; --fg: #e6ebe9; --muted: #9aa6a2; --line: #2d3532;
+    --accent: #4fc2b0; --accent-soft: #173430; --warn: #e3a64a; --warn-soft: #33270f; --bad: #ec8474; --bad-soft: #3a1f1a;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 15px; line-height: 1.45; }
+body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+.wrap { max-width: 640px; margin: 0 auto; padding: 12px 12px 24px; display: grid; gap: 12px; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+header h1 { font-size: 1.15rem; font-weight: 600; margin: 0; }
+header .ver { font-family: var(--font-mono); font-size: .75rem; color: var(--muted); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 12px; min-width: 0; }
+.label { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+.hint { font-size: .85rem; color: var(--muted); margin: 0; }
+.mono { font-family: var(--font-mono); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; }
+.field { display: grid; gap: 4px; min-width: 0; }
+.field > label { font-weight: 600; font-size: .85rem; }
+select, input[type=text], input[type=number], textarea { font: inherit; padding: 8px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); width: 100%; min-width: 0; }
+textarea { resize: vertical; min-height: 54px; }
+button { font: inherit; font-weight: 600; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 9px 12px; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { button.primary { color: #08201c; } }
+button.big { font-size: 1.15rem; padding: 16px; width: 100%; }
+button.danger { color: var(--bad); }
+button:disabled { opacity: .5; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; font-weight: 500; padding: 9px 4px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.note { border-radius: 8px; padding: 10px 12px; font-size: .9rem; }
+.note.warn { background: var(--warn-soft); color: var(--warn); }
+.note.bad { background: var(--bad-soft); color: var(--bad); }
+.note.ok { background: var(--accent-soft); color: var(--accent); }
+.hide { display: none !important; }
+/* leituras */
+.readout { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+.rd { background: var(--bg); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.rd .k { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.rd .v { font-family: var(--font-mono); font-size: 1.9rem; font-weight: 600; line-height: 1.15; white-space: nowrap; }
+.rd .s { font-family: var(--font-mono); font-size: .8rem; color: var(--muted); }
+.rd.wide { grid-column: 1 / -1; }
+.v.rel { color: var(--muted); }
+.status { display: grid; gap: 6px; font-size: .88rem; }
+.status .line { display: flex; justify-content: space-between; gap: 8px; }
+.status .line b { font-weight: 600; font-family: var(--font-mono); }
+.pill { display: inline-block; font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--bg); }
+.pill.ok { background: var(--accent-soft); color: var(--accent); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.levelbox { display: flex; gap: 12px; align-items: center; }
+canvas#level { width: 96px; height: 96px; flex: none; }
+/* abas */
+nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5,1fr); background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+nav.tabs button { border: 0; border-radius: 0; background: transparent; padding: 10px 2px 12px; font-size: .78rem; font-weight: 500; color: var(--muted); }
+nav.tabs button.on { color: var(--accent); font-weight: 600; box-shadow: inset 0 3px 0 var(--accent); }
+/* câmera */
+.cam { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 4/3; }
+.cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam .cross { position: absolute; inset: 0; pointer-events: none; }
+.cam .cross::before, .cam .cross::after { content: ""; position: absolute; background: #ff3b30; }
+.cam .cross::before { left: 50%; top: 10%; bottom: 10%; width: 2px; margin-left: -1px; }
+.cam .cross::after { top: 50%; left: 10%; right: 10%; height: 2px; margin-top: -1px; }
+.cam .circ { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 2px solid #ff3b30; border-radius: 50%; }
+.cam .camtxt { position: absolute; left: 8px; bottom: 8px; color: #fff; font-family: var(--font-mono); font-size: .8rem; text-shadow: 0 1px 2px #000; }
+/* dados */
+table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+td.mono { white-space: nowrap; }
+.tablewrap { overflow-x: auto; }
+svg#stereo { width: 100%; max-width: 520px; display: block; margin: 0 auto; }
+details summary { cursor: pointer; font-weight: 600; }
+.help h3 { font-size: 1rem; margin: 14px 0 4px; }
+.help p, .help li { font-size: .9rem; }
+.help ul { padding-left: 20px; margin: 4px 0; }
+.toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-size: .9rem; z-index: 10; max-width: 90vw; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Bússola Geológica</h1>
+    <span class="ver">v1.0 · giroscópio + sol + GPS</span>
+  </header>
+
+  <div id="banner" class="note warn hide"></div>
+
+  <!-- ================= MEDIR ================= -->
+  <section id="tab-medir" class="tab">
+    <div class="panel">
+      <div class="seg" id="kindSeg">
+        <button data-k="plane" class="on">Plano</button>
+        <button data-k="line">Linha</button>
+        <button data-k="planeline">Plano + linha</button>
+      </div>
+      <p class="hint" id="kindHint"></p>
+      <div class="readout" id="readout"></div>
+      <div class="levelbox">
+        <canvas id="level" width="192" height="192"></canvas>
+        <div class="status" style="flex:1">
+          <div class="line"><span>Norte</span><span id="stNorth" class="pill bad">sem referência</span></div>
+          <div class="line"><span>Desvio magnético local</span><b id="stDev">—</b></div>
+          <div class="line"><span>GPS</span><b id="stGps">aguardando…</b></div>
+          <div class="line"><span>Declinação</span><b id="stDecl">—</b></div>
+        </div>
+      </div>
+      <div id="magAlert" class="note bad hide"></div>
+    </div>
+
+    <div class="panel">
+      <div class="grid2">
+        <div class="field"><label for="fSt">Estrutura</label><select id="fSt"></select></div>
+        <div class="field"><label for="fStation">Estação / ponto</label><input type="text" id="fStation" placeholder="ex.: NY-012"></div>
+      </div>
+      <div class="field"><label for="fNote">Notas</label><textarea id="fNote" placeholder="litologia, mineral, sentido de movimento…"></textarea></div>
+      <button class="primary big" id="btnCapture">Registrar medida</button>
+      <p class="hint">Encoste o verso do celular na superfície e toque. O app espera meio segundo, faz a média por 1 s e vibra quando termina.</p>
+      <div id="lastCap" class="note ok hide"></div>
+    </div>
+  </section>
+
+  <!-- ================= NORTE ================= -->
+  <section id="tab-norte" class="tab hide">
+    <div class="panel">
+      <div class="label">Referência de norte sem o magnetômetro</div>
+      <p class="hint">As medidas de mergulho usam só a gravidade e não sofrem com rocha magnética. O azimute vem do giroscópio, que só sabe <b>girar</b>: você diz uma vez onde fica o norte e ele acompanha. Faça uma visada abaixo, meça, e repita a visada de vez em quando para corrigir a deriva.</p>
+      <div class="status">
+        <div class="line"><span>Referência atual</span><span id="calNow" class="pill bad">nenhuma</span></div>
+        <div class="line"><span>Deriva medida no último fechamento</span><b id="calDrift">—</b></div>
+      </div>
+      <div class="seg" id="calSeg">
+        <button data-c="sun" class="on">Sol</button>
+        <button data-c="gps">Ponto GPS</button>
+        <button data-c="mag">Magnética</button>
+        <button data-c="az">Azimute</button>
+      </div>
+    </div>
+
+    <div class="panel" id="calSight">
+      <div class="seg" id="axisSeg">
+        <button data-a="camera" class="on">Mirar com a câmera</button>
+        <button data-a="edge">Mirar pela borda</button>
+      </div>
+      <div class="cam" id="camBox">
+        <video id="video" playsinline muted></video>
+        <div class="cross"></div><div class="circ"></div>
+        <div class="camtxt" id="camTxt"></div>
+      </div>
+      <p class="hint hide" id="edgeHint">Segure o celular deitado e alinhe a borda de cima (onde fica a câmera frontal) com o alvo, olhando ao longo dela.</p>
+
+      <div id="calSun">
+        <div class="status">
+          <div class="line"><span>Sol agora</span><b id="sunNow">—</b></div>
+          <div class="line"><span>Mira atual</span><b id="aimNow">—</b></div>
+        </div>
+        <p class="hint">Aponte a câmera traseira para o sol (não olhe para ele) até o disco claro ficar no círculo vermelho. Funciona melhor com o sol abaixo de ~60° de altura (manhã e tarde). Perto do meio-dia, use Ponto GPS ou Magnética.</p>
+      </div>
+
+      <div id="calGps" class="hide">
+        <div class="field"><label for="gTarget">Alvo de coordenada conhecida</label><select id="gTarget"></select></div>
+        <div class="grid2" id="gManual">
+          <div class="field"><label for="gLat">Latitude (graus decimais)</label><input type="text" id="gLat" inputmode="decimal" class="mono" placeholder="-20.12345"></div>
+          <div class="field"><label for="gLon">Longitude</label><input type="text" id="gLon" inputmode="decimal" class="mono" placeholder="-43.98765"></div>
+        </div>
+        <div class="row">
+          <button id="btnMarkA">Marcar este local como marco</button>
+          <span class="hint" id="markInfo"></span>
+        </div>
+        <div class="status">
+          <div class="line"><span>Azimute até o alvo</span><b id="gAz">—</b></div>
+          <div class="line"><span>Distância / incerteza</span><b id="gDist">—</b></div>
+        </div>
+        <p class="hint">Duas formas: (1) marque um marco aqui, deixe uma estaca ou um colega nele, ande 100 m ou mais e mire de volta; (2) escolha um ponto distante com coordenada conhecida (topo de morro, torre) e mire nele. Quanto mais longe o alvo, menor o erro do GPS.</p>
+      </div>
+
+      <div id="calMag" class="hide">
+        <p class="hint">Use longe da rocha magnética, de veículos e de cercas (50 m ou mais do afloramento de formação ferrífera). Segure o celular deitado e parado por 3 s. Depois disso o giroscópio carrega o norte até o afloramento.</p>
+        <div class="status">
+          <div class="line"><span>Bússola magnética do aparelho</span><b id="magNow">—</b></div>
+          <div class="line"><span>Campo total (se disponível)</span><b id="magF">—</b></div>
+        </div>
+      </div>
+
+      <div id="calAz" class="hide">
+        <div class="field"><label for="azKnown">Azimute verdadeiro conhecido da direção mirada (°)</label><input type="number" id="azKnown" inputmode="decimal" class="mono" step="0.1" placeholder="ex.: 127.5"></div>
+        <p class="hint">Para alinhar com uma feição de azimute conhecido no mapa (estrada reta, cerca, linha de sondagem, alinhamento entre dois furos).</p>
+      </div>
+
+      <button class="primary big" id="btnCal">Fixar o norte por esta visada</button>
+      <div id="calResult" class="note ok hide"></div>
+    </div>
+
+    <div class="panel">
+      <details>
+        <summary>Visadas desta sessão</summary>
+        <div class="tablewrap"><table id="calTable"></table></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ================= DADOS ================= -->
+  <section id="tab-dados" class="tab hide">
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <div class="label" id="dataCount">0 medidas</div>
+        <div class="row">
+          <button id="btnManual">+ Digitar medida</button>
+        </div>
+      </div>
+      <div id="manualBox" class="hide panel" style="padding:10px">
+        <div class="seg" id="manKind">
+          <button data-k="plane" class="on">Plano</button><button data-k="line">Linha</button>
+        </div>
+        <div class="grid2">
+          <div class="field"><label id="manL1">Dip dir (°)</label><input type="number" id="man1" class="mono" inputmode="decimal"></div>
+          <div class="field"><label id="manL2">Dip (°)</label><input type="number" id="man2" class="mono" inputmode="decimal"></div>
+        </div>
+        <p class="hint">Azimute em relação ao norte escolhido em Ajustes. Usa o tipo de estrutura, estação, notas e GPS da aba Medir.</p>
+        <button class="primary" id="btnManSave">Salvar</button>
+      </div>
+      <div class="tablewrap"><table id="dataTable"></table></div>
+    </div>
+    <div class="panel">
+      <div class="label">Exportar</div>
+      <div class="row">
+        <button id="exCsv">CSV</button>
+        <button id="exKml">KML</button>
+        <button id="exGeo">GeoJSON</button>
+        <button id="exJson">Cópia completa (JSON)</button>
+        <label class="row" style="gap:6px"><button id="imJsonBtn" type="button">Importar cópia</button><input type="file" id="imJson" accept=".json,application/json" class="hide"></label>
+      </div>
+      <p class="hint">Os dados ficam só neste aparelho, no navegador. Exporte com frequência. O CSV traz azimutes verdadeiros e magnéticos, a fonte do norte e o desvio magnético medido em cada leitura.</p>
+      <button class="danger" id="btnClear">Apagar todas as medidas</button>
+    </div>
+  </section>
+
+  <!-- ================= ESTEREOGRAMA ================= -->
+  <section id="tab-estereo" class="tab hide">
+    <div class="panel">
+      <div class="label">Estereograma de Schmidt (igual área, hemisfério inferior)</div>
+      <div class="grid2">
+        <div class="field"><label for="stFilter">Estrutura</label><select id="stFilter"><option value="">Todas</option></select></div>
+        <div class="field"><label for="stShow">Planos como</label><select id="stShow"><option value="poles">Polos</option><option value="gc">Grandes círculos</option><option value="both">Polos e círculos</option></select></div>
+      </div>
+      <svg id="stereo" viewBox="-120 -120 240 240"></svg>
+      <div id="stereoInfo" class="hint"></div>
+    </div>
+  </section>
+
+  <!-- ================= AJUSTES / AJUDA ================= -->
+  <section id="tab-ajustes" class="tab hide">
+    <div class="panel">
+      <div class="label">Ajustes</div>
+      <div class="grid2">
+        <div class="field"><label for="sNorth">Azimutes em relação ao</label>
+          <select id="sNorth"><option value="true">Norte verdadeiro</option><option value="mag">Norte magnético</option></select></div>
+        <div class="field"><label for="sNotation">Notação de planos</label>
+          <select id="sNotation"><option value="clar">Dip dir / dip (Clar)</option><option value="rhr">Direção / dip (regra da mão direita)</option></select></div>
+        <div class="field"><label for="sDeclMode">Declinação magnética</label>
+          <select id="sDeclMode"><option value="auto">Automática (WMM2025 + GPS)</option><option value="manual">Manual</option></select></div>
+        <div class="field"><label for="sDecl">Declinação manual (°, oeste negativo)</label><input type="number" id="sDecl" class="mono" step="0.1" inputmode="decimal"></div>
+        <div class="field"><label for="sDrift">Correção de deriva</label>
+          <select id="sDrift"><option value="1">Distribuir entre visadas (recomendado)</option><option value="0">Não corrigir</option></select></div>
+        <div class="field"><label for="sDevLim">Alerta de desvio magnético acima de (°)</label><input type="number" id="sDevLim" class="mono" step="0.5" inputmode="decimal"></div>
+      </div>
+      <p class="hint" id="declInfo"></p>
+    </div>
+
+    <div class="panel help">
+      <div class="label">Como funciona e limites</div>
+      <h3>Por que a bússola comum erra em formação ferrífera</h3>
+      <p>A bússola do celular (e a Brunton) mede o campo magnético. Perto de itabirito, magnetita ou hematita martítica o campo local é desviado, às vezes dezenas de graus. Nenhum programa consegue "filtrar" isso, porque o sensor só enxerga o campo total no ponto onde está.</p>
+      <h3>O que este app faz</h3>
+      <ul>
+        <li><b>Mergulho, caimento e pitch</b> vêm do acelerômetro (gravidade). Não dependem do magnetismo.</li>
+        <li><b>Azimute</b> vem do giroscópio, que mede rotação e é imune a campo magnético. Ele precisa de um norte inicial, que você fixa por uma visada: <b>ao sol</b> (posição calculada por GPS e hora), a um <b>ponto de coordenada conhecida</b>, a um <b>azimute conhecido</b>, ou pela <b>bússola magnética usada longe da rocha</b>.</li>
+        <li><b>Deriva</b>: o giroscópio acumula erro aos poucos (tipicamente menos de 1° a alguns graus em 10 min, varia por aparelho). Ao repetir uma visada, o app mostra o erro de fechamento e distribui a correção nas medidas feitas entre as duas visadas.</li>
+        <li><b>Alerta magnético</b>: com o norte fixado, o app compara o giroscópio com a bússola magnética o tempo todo. A diferença é o desvio magnético local, útil até como dado de campo.</li>
+      </ul>
+      <h3>Boas práticas</h3>
+      <ul>
+        <li>Use o Chrome no Android e mantenha o app aberto e a tela ligada entre as visadas e as medidas. Se o app sair da tela, o Android reinicia o giroscópio e é preciso nova visada.</li>
+        <li>Refaça a visada a cada 10 a 15 min, ou ao terminar cada afloramento, para fechar a deriva.</li>
+        <li>Evite girar o celular bruscamente e sacudir; tire a capa magnética (com ímã) se houver.</li>
+        <li>Planos: verso do celular apoiado na superfície. Linhas: borda comprida ao longo da lineação, topo do celular apontando para o caimento. Plano + linha: verso na superfície e borda comprida na lineação; o app dá o plano, a linha e o pitch de uma vez.</li>
+      </ul>
+      <h3>Precisão</h3>
+      <p>Mergulho: cerca de 1°, igual aos apps comerciais. Azimute: depende da visada (sol com altura moderada ±1°, ponto GPS a 300 m ±1°, a 100 m ±3°) mais a deriva até a próxima visada. Um aplicativo nativo para Android poderia ler o magnetômetro bruto e rodar em segundo plano, mas não resolveria a interferência da rocha: a solução continua sendo giroscópio + visada.</p>
+      <h3>Privacidade</h3>
+      <p>Nada sai do aparelho. As medidas ficam no armazenamento do navegador até você exportar.</p>
+    </div>
+  </section>
+</div>
+
+<nav class="tabs" id="tabs">
+  <button data-t="medir" class="on">Medir</button>
+  <button data-t="norte">Norte</button>
+  <button data-t="dados">Dados</button>
+  <button data-t="estereo">Estereo</button>
+  <button data-t="ajustes">Ajustes</button>
+</nav>
+
+<script>
+"use strict";
+/* ===================== utilidades ===================== */
+const $ = id => document.getElementById(id);
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const norm360 = a => ((a % 360) + 360) % 360;
+const wrap180 = a => { a = norm360(a); return a > 180 ? a - 360 : a; };
+const pad3 = a => String(Math.round(norm360(a)) % 360).padStart(3, "0");
+const pad2 = a => String(Math.round(a)).padStart(2, "0");
+const f1 = x => (Math.round(x * 10) / 10).toFixed(1);
+const vlen = v => Math.hypot(v[0], v[1], v[2]);
+const vnorm = v => { const l = vlen(v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const neg = v => [-v[0], -v[1], -v[2]];
+const azOf = v => norm360(Math.atan2(v[0], v[1]) * R2D);
+function toast(msg, ms = 2600) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms); }
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function quadStrike(strike) { // direção como N45W
+  let s = norm360(strike); if (s >= 180) s -= 180; // 0..180
+  if (s <= 90) return "N" + pad2(s) + "E"; return "N" + pad2(180 - s) + "W";
+}
+function quadDir(az) { const d = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]; return d[Math.round(norm360(az) / 45) % 8]; }
+
+/* ===================== armazenamento ===================== */
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem("bg." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { localStorage.setItem("bg." + k, JSON.stringify(v)); }
+};
+const settings = Object.assign({ north: "true", notation: "clar", declMode: "auto", declManual: 0, drift: "1", devLim: 3 }, LS.get("settings", {}));
+let records = LS.get("records", []);
+let cals = LS.get("cals", []);
+let marks = LS.get("marks", []);
+const saveRecords = () => LS.set("records", records);
+const saveCals = () => LS.set("cals", cals);
+
+const STRUCTS = {
+  plane: ["Acamamento (S0)", "Foliação (S1)", "Foliação (S2)", "Xistosidade", "Clivagem", "Bandamento", "Fratura / junta", "Falha", "Zona de cisalhamento", "Veio", "Dique", "Contato", "Plano axial", "Outro plano"],
+  line: ["Lineação mineral", "Lineação de estiramento", "Lineação de interseção", "Eixo de dobra", "Crenulação", "Estria de falha", "Boudin (eixo)", "Mullion / rod", "Outra linha"]
+};
+
+/* ===================== WMM2025 ===================== */
+const WMM_COF = [[1,0,-29351.8,0.0,12.0,0.0],[1,1,-1410.8,4545.4,9.7,-21.5],[2,0,-2556.6,0.0,-11.6,0.0],[2,1,2951.1,-3133.6,-5.2,-27.7],[2,2,1649.3,-815.1,-8.0,-12.1],[3,0,1361.0,0.0,-1.3,0.0],[3,1,-2404.1,-56.6,-4.2,4.0],[3,2,1243.8,237.5,0.4,-0.3],[3,3,453.6,-549.5,-15.6,-4.1],[4,0,895.0,0.0,-1.6,0.0],[4,1,799.5,278.6,-2.4,-1.1],[4,2,55.7,-133.9,-6.0,4.1],[4,3,-281.1,212.0,5.6,1.6],[4,4,12.1,-375.6,-7.0,-4.4],[5,0,-233.2,0.0,0.6,0.0],[5,1,368.9,45.4,1.4,-0.5],[5,2,187.2,220.2,0.0,2.2],[5,3,-138.7,-122.9,0.6,0.4],[5,4,-142.0,43.0,2.2,1.7],[5,5,20.9,106.1,0.9,1.9],[6,0,64.4,0.0,-0.2,0.0],[6,1,63.8,-18.4,-0.4,0.3],[6,2,76.9,16.8,0.9,-1.6],[6,3,-115.7,48.8,1.2,-0.4],[6,4,-40.9,-59.8,-0.9,0.9],[6,5,14.9,10.9,0.3,0.7],[6,6,-60.7,72.7,0.9,0.9],[7,0,79.5,0.0,-0.0,0.0],[7,1,-77.0,-48.9,-0.1,0.6],[7,2,-8.8,-14.4,-0.1,0.5],[7,3,59.3,-1.0,0.5,-0.8],[7,4,15.8,23.4,-0.1,0.0],[7,5,2.5,-7.4,-0.8,-1.0],[7,6,-11.1,-25.1,-0.8,0.6],[7,7,14.2,-2.3,0.8,-0.2],[8,0,23.2,0.0,-0.1,0.0],[8,1,10.8,7.1,0.2,-0.2],[8,2,-17.5,-12.6,0.0,0.5],[8,3,2.0,11.4,0.5,-0.4],[8,4,-21.7,-9.7,-0.1,0.4],[8,5,16.9,12.7,0.3,-0.5],[8,6,15.0,0.7,0.2,-0.6],[8,7,-16.8,-5.2,-0.0,0.3],[8,8,0.9,3.9,0.2,0.2],[9,0,4.6,0.0,-0.0,0.0],[9,1,7.8,-24.8,-0.1,-0.3],[9,2,3.0,12.2,0.1,0.3],[9,3,-0.2,8.3,0.3,-0.3],[9,4,-2.5,-3.3,-0.3,0.3],[9,5,-13.1,-5.2,0.0,0.2],[9,6,2.4,7.2,0.3,-0.1],[9,7,8.6,-0.6,-0.1,-0.2],[9,8,-8.7,0.8,0.1,0.4],[9,9,-12.9,10.0,-0.1,0.1],[10,0,-1.3,0.0,0.1,0.0],[10,1,-6.4,3.3,0.0,0.0],[10,2,0.2,0.0,0.1,-0.0],[10,3,2.0,2.4,0.1,-0.2],[10,4,-1.0,5.3,-0.0,0.1],[10,5,-0.6,-9.1,-0.3,-0.1],[10,6,-0.9,0.4,0.0,0.1],[10,7,1.5,-4.2,-0.1,0.0],[10,8,0.9,-3.8,-0.1,-0.1],[10,9,-2.7,0.9,-0.0,0.2],[10,10,-3.9,-9.1,-0.0,-0.0],[11,0,2.9,0.0,0.0,0.0],[11,1,-1.5,0.0,-0.0,-0.0],[11,2,-2.5,2.9,0.0,0.1],[11,3,2.4,-0.6,0.0,-0.0],[11,4,-0.6,0.2,0.0,0.1],[11,5,-0.1,0.5,-0.1,-0.0],[11,6,-0.6,-0.3,0.0,-0.0],[11,7,-0.1,-1.2,-0.0,0.1],[11,8,1.1,-1.7,-0.1,-0.0],[11,9,-1.0,-2.9,-0.1,0.0],[11,10,-0.2,-1.8,-0.1,0.0],[11,11,2.6,-2.3,-0.1,0.0],[12,0,-2.0,0.0,0.0,0.0],[12,1,-0.2,-1.3,0.0,-0.0],[12,2,0.3,0.7,-0.0,0.0],[12,3,1.2,1.0,-0.0,-0.1],[12,4,-1.3,-1.4,-0.0,0.1],[12,5,0.6,-0.0,-0.0,-0.0],[12,6,0.6,0.6,0.1,-0.0],[12,7,0.5,-0.1,-0.0,-0.0],[12,8,-0.1,0.8,0.0,0.0],[12,9,-0.4,0.1,0.0,-0.0],[12,10,-0.2,-1.0,-0.1,-0.0],[12,11,-1.3,0.1,-0.0,0.0],[12,12,-0.7,0.2,-0.1,-0.1]];
+const WMM = (() => {
+  const MAX = 12, SZ = 13, EPOCH = 2025.0;
+  const c = [], cd = [], k = [];
+  for (let i = 0; i < SZ; i++) { c.push(new Array(SZ).fill(0)); cd.push(new Array(SZ).fill(0)); k.push(new Array(SZ).fill(0)); }
+  const snorm = new Array(SZ * SZ).fill(0), fn = new Array(SZ).fill(0), fm = new Array(SZ).fill(0);
+  for (const [n, m, g, h, dg, dh] of WMM_COF) { c[m][n] = g; cd[m][n] = dg; if (m !== 0) { c[n][m - 1] = h; cd[n][m - 1] = dh; } }
+  snorm[0] = 1;
+  for (let n = 1; n <= MAX; n++) {
+    snorm[n] = snorm[n - 1] * (2 * n - 1) / n;
+    let j = 2;
+    for (let m = 0; m <= n; m++) {
+      k[m][n] = ((n - 1) * (n - 1) - m * m) / ((2 * n - 1) * (2 * n - 3));
+      if (m > 0) {
+        const flnmj = ((n - m + 1) * j) / (n + m);
+        snorm[n + m * SZ] = snorm[n + (m - 1) * SZ] * Math.sqrt(flnmj);
+        j = 1;
+        c[n][m - 1] *= snorm[n + m * SZ]; cd[n][m - 1] *= snorm[n + m * SZ];
+      }
+      c[m][n] *= snorm[n + m * SZ]; cd[m][n] *= snorm[n + m * SZ];
+    }
+    fn[n] = n + 1; fm[n] = n;
+  }
+  k[1][1] = 0;
+  return function (glat, glon, altKm, year) {
+    const p = snorm.slice();
+    const tc = [], dp = [];
+    for (let i = 0; i < SZ; i++) { tc.push(new Array(SZ).fill(0)); dp.push(new Array(SZ).fill(0)); }
+    const sp = new Array(SZ).fill(0), cp = new Array(SZ).fill(0), pp = new Array(SZ).fill(0);
+    sp[0] = 0; cp[0] = pp[0] = 1;
+    const a = 6378.137, b = 6356.7523142, re = 6371.2, a2 = a * a, b2 = b * b, c2 = a2 - b2, a4 = a2 * a2, b4 = b2 * b2, c4 = a4 - b4;
+    const dt = year - EPOCH;
+    const rlon = glon * D2R, rlat = glat * D2R;
+    const srlon = Math.sin(rlon), srlat = Math.sin(rlat), crlon = Math.cos(rlon), crlat = Math.cos(rlat);
+    const srlat2 = srlat * srlat, crlat2 = crlat * crlat;
+    sp[1] = srlon; cp[1] = crlon;
+    const alt = altKm;
+    const q = Math.sqrt(a2 - c2 * srlat2), q1 = alt * q, q2 = ((q1 + a2) / (q1 + b2)) ** 2;
+    const ct = srlat / Math.sqrt(q2 * crlat2 + srlat2), st = Math.sqrt(1 - ct * ct);
+    const r2 = alt * alt + 2 * q1 + (a4 - c4 * srlat2) / (q * q), r = Math.sqrt(r2);
+    const d = Math.sqrt(a2 * crlat2 + b2 * srlat2), ca = (alt + d) / r, sa = c2 * crlat * srlat / (r * d);
+    for (let m = 2; m <= MAX; m++) { sp[m] = sp[1] * cp[m - 1] + cp[1] * sp[m - 1]; cp[m] = cp[1] * cp[m - 1] - sp[1] * sp[m - 1]; }
+    const aor = re / r; let ar = aor * aor, br = 0, bt = 0, bp = 0, bpp = 0;
+    for (let n = 1; n <= MAX; n++) {
+      ar *= aor;
+      for (let m = 0; m <= n; m++) {
+        if (n === m) { p[n + m * SZ] = st * p[n - 1 + (m - 1) * SZ]; dp[m][n] = st * dp[m - 1][n - 1] + ct * p[n - 1 + (m - 1) * SZ]; }
+        else if (n === 1 && m === 0) { p[n + m * SZ] = ct * p[n - 1 + m * SZ]; dp[m][n] = ct * dp[m][n - 1] - st * p[n - 1 + m * SZ]; }
+        else if (n > 1 && n !== m) {
+          if (m > n - 2) { p[n - 2 + m * SZ] = 0; dp[m][n - 2] = 0; }
+          p[n + m * SZ] = ct * p[n - 1 + m * SZ] - k[m][n] * p[n - 2 + m * SZ];
+          dp[m][n] = ct * dp[m][n - 1] - st * p[n - 1 + m * SZ] - k[m][n] * dp[m][n - 2];
+        }
+        tc[m][n] = c[m][n] + dt * cd[m][n];
+        if (m !== 0) tc[n][m - 1] = c[n][m - 1] + dt * cd[n][m - 1];
+        const par = ar * p[n + m * SZ];
+        let t1, t2;
+        if (m === 0) { t1 = tc[m][n] * cp[m]; t2 = tc[m][n] * sp[m]; }
+        else { t1 = tc[m][n] * cp[m] + tc[n][m - 1] * sp[m]; t2 = tc[m][n] * sp[m] - tc[n][m - 1] * cp[m]; }
+        bt -= ar * t1 * dp[m][n]; bp += fm[m] * t2 * par; br += fn[n] * t1 * par;
+        if (st === 0 && m === 1) { pp[n] = n === 1 ? pp[n - 1] : ct * pp[n - 1] - k[m][n] * pp[n - 2]; bpp += fm[m] * t2 * ar * pp[n]; }
+      }
+    }
+    bp = st === 0 ? bpp : bp / st;
+    const bx = -bt * ca - br * sa, by = bp, bz = bt * sa - br * ca;
+    const bh = Math.hypot(bx, by);
+    return { decl: Math.atan2(by, bx) * R2D, incl: Math.atan2(bz, bh) * R2D, F: Math.hypot(bh, bz), H: bh };
+  };
+})();
+function decimalYear(t) { const d = new Date(t), y = d.getUTCFullYear(); const s = Date.UTC(y, 0, 1), e = Date.UTC(y + 1, 0, 1); return y + (t - s) / (e - s); }
+
+/* ===================== posição do sol (NOAA) ===================== */
+function sunPos(t, lat, lon) {
+  const jd = t / 86400000 + 2440587.5, jc = (jd - 2451545) / 36525;
+  const L0 = norm360(280.46646 + jc * (36000.76983 + jc * 0.0003032));
+  const M = 357.52911 + jc * (35999.05029 - 0.0001537 * jc);
+  const e = 0.016708634 - jc * (0.000042037 + 0.0000001267 * jc);
+  const Mr = M * D2R;
+  const C = Math.sin(Mr) * (1.914602 - jc * (0.004817 + 0.000014 * jc)) + Math.sin(2 * Mr) * (0.019993 - 0.000101 * jc) + Math.sin(3 * Mr) * 0.000289;
+  const omega = (125.04 - 1934.136 * jc) * D2R;
+  const appLong = (L0 + C - 0.00569 - 0.00478 * Math.sin(omega)) * D2R;
+  const eps0 = 23 + (26 + (21.448 - jc * (46.815 + jc * (0.00059 - jc * 0.001813))) / 60) / 60;
+  const eps = (eps0 + 0.00256 * Math.cos(omega)) * D2R;
+  const decl = Math.asin(Math.sin(eps) * Math.sin(appLong));
+  const y = Math.tan(eps / 2) ** 2, L0r = L0 * D2R;
+  const eot = 4 * R2D * (y * Math.sin(2 * L0r) - 2 * e * Math.sin(Mr) + 4 * e * y * Math.sin(Mr) * Math.cos(2 * L0r) - 0.5 * y * y * Math.sin(4 * L0r) - 1.25 * e * e * Math.sin(2 * Mr));
+  const minutes = ((t % 86400000) + 86400000) % 86400000 / 60000;
+  const tst = (((minutes + eot + 4 * lon) % 1440) + 1440) % 1440;
+  let ha = tst / 4 - 180; if (ha < -180) ha += 360;
+  const har = ha * D2R, latr = lat * D2R;
+  const cosZ = Math.sin(latr) * Math.sin(decl) + Math.cos(latr) * Math.cos(decl) * Math.cos(har);
+  const zen = Math.acos(Math.max(-1, Math.min(1, cosZ)));
+  const az = norm360(Math.atan2(Math.sin(har), Math.cos(har) * Math.sin(latr) - Math.tan(decl) * Math.cos(latr)) * R2D + 180);
+  let el = 90 - zen * R2D;
+  if (el > -1) el += 1.02 / Math.tan((el + 10.3 / (el + 5.11)) * D2R) / 60; // refração
+  return { az, el };
+}
+
+/* ===================== geodésia local ===================== */
+function bearingDist(lat1, lon1, lat2, lon2) {
+  const a = 6378137, f = 1 / 298.257223563, e2 = f * (2 - f);
+  const phi = (lat1 + lat2) / 2 * D2R, s = Math.sin(phi);
+  const W = Math.sqrt(1 - e2 * s * s), Mr = a * (1 - e2) / (W ** 3), Nr = a / W;
+  const dN = (lat2 - lat1) * D2R * Mr, dE = wrap180(lon2 - lon1) * D2R * Nr * Math.cos(phi);
+  return { az: norm360(Math.atan2(dE, dN) * R2D), dist: Math.hypot(dE, dN) };
+}
+
+/* ===================== sensores ===================== */
+const S = {
+  relM: null, relT: 0, relAbsFlag: false,
+  absM: null, absT: 0,
+  frame: Date.now(),
+  pos: null, posHist: [],
+  magF: null, magFRef: null,
+  dev: null, devSin: 0, devCos: 1,
+  liveOff: null, // offset contínuo no modo magnético direto
+  hiddenAt: 0
+};
+function eulerMatrix(alpha, beta, gamma) { // W3C: R = Rz(a) Rx(b) Ry(g); colunas = eixos do aparelho no mundo (X leste, Y norte*, Z cima)
+  const a = (alpha || 0) * D2R, b = (beta || 0) * D2R, g = (gamma || 0) * D2R;
+  const cA = Math.cos(a), sA = Math.sin(a), cB = Math.cos(b), sB = Math.sin(b), cG = Math.cos(g), sG = Math.sin(g);
+  return [
+    [cA * cG - sA * sB * sG, -sA * cB, cA * sG + sA * sB * cG],
+    [sA * cG + cA * sB * sG, cA * cB, sA * sG - cA * sB * cG],
+    [-cB * sG, sB, cB * cG]
+  ];
+}
+const col = (M, i) => [M[0][i], M[1][i], M[2][i]];
+const axX = M => col(M, 0), axY = M => col(M, 1), axZ = M => col(M, 2);
+
+let relSamples = []; // para captura
+function onRel(e) {
+  if (e.alpha == null && e.beta == null) return;
+  if (e.absolute === true) S.relAbsFlag = true;
+  S.relM = eulerMatrix(e.alpha, e.beta, e.gamma); S.relT = performance.now();
+  if (capturing) relSamples.push(S.relM);
+}
+function onAbs(e) {
+  if (e.alpha == null) return;
+  S.absM = eulerMatrix(e.alpha, e.beta, e.gamma); S.absT = performance.now();
+}
+let sensorsStarted = false;
+async function startSensors() {
+  if (sensorsStarted) return; sensorsStarted = true;
+  try { if (typeof DeviceOrientationEvent !== "undefined" && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) { }
+  window.addEventListener("deviceorientation", onRel);
+  if ("ondeviceorientationabsolute" in window) window.addEventListener("deviceorientationabsolute", onAbs);
+  if ("Magnetometer" in window) {
+    try { const m = new Magnetometer({ frequency: 10 }); m.addEventListener("reading", () => { S.magF = Math.hypot(m.x, m.y, m.z); }); m.start(); } catch (e) { }
+  }
+  if ("geolocation" in navigator) {
+    navigator.geolocation.watchPosition(p => {
+      const c = p.coords; S.pos = { lat: c.latitude, lon: c.longitude, alt: c.altitude, acc: c.accuracy, t: Date.now() };
+      S.posHist.push(S.pos); const lim = Date.now() - 30000; S.posHist = S.posHist.filter(q => q.t >= lim);
+      updateDecl();
+    }, err => { $("stGps").textContent = err.code === 1 ? "permissão negada" : "sem sinal"; }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 });
+  }
+  requestWake();
+}
+let wakeLock = null;
+async function requestWake() { try { if ("wakeLock" in navigator && document.visibilityState === "visible") wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { } }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { S.hiddenAt = Date.now(); stopCamera(); }
+  else {
+    requestWake();
+    if (S.hiddenAt && cals.some(c => c.frame === S.frame)) {
+      S.frame = Date.now(); S.liveOff = null;
+      showBanner("O app saiu da tela e o giroscópio foi reiniciado. Faça uma nova visada na aba Norte antes de medir azimutes.");
+    } else S.frame = Date.now();
+    S.hiddenAt = 0;
+    if (curTab === "norte") startCamera();
+  }
+});
+function showBanner(msg) { const b = $("banner"); if (!msg) { b.classList.add("hide"); return; } b.textContent = msg; b.classList.remove("hide"); }
+
+/* posição média (peso 1/acc²) dos últimos 15 s */
+function avgPos() {
+  const lim = Date.now() - 15000, h = S.posHist.filter(p => p.t >= lim && p.acc);
+  if (!h.length) return S.pos ? Object.assign({}, S.pos) : null;
+  let w = 0, la = 0, lo = 0, al = 0, aw = 0;
+  for (const p of h) { const k = 1 / (p.acc * p.acc); w += k; la += p.lat * k; lo += p.lon * k; if (p.alt != null) { al += p.alt * k; aw += k; } }
+  const best = Math.min(...h.map(p => p.acc));
+  return { lat: la / w, lon: lo / w, alt: aw ? al / aw : null, acc: Math.max(best / Math.sqrt(h.length), Math.min(best, 3)), n: h.length };
+}
+
+/* ===================== declinação ===================== */
+let wmmRes = null;
+function updateDecl() {
+  if (S.pos) { try { wmmRes = WMM(S.pos.lat, S.pos.lon, (S.pos.alt || 0) / 1000, decimalYear(Date.now())); } catch (e) { wmmRes = null; } }
+  renderDeclInfo();
+}
+function declNow() {
+  if (settings.declMode === "manual") return +settings.declManual || 0;
+  return wmmRes ? wmmRes.decl : null;
+}
+function renderDeclInfo() {
+  const d = declNow();
+  $("stDecl").textContent = d == null ? "aguardando GPS" : (d >= 0 ? "+" : "") + f1(d) + "°" + (settings.declMode === "manual" ? " (manual)" : "");
+  $("declInfo").textContent = wmmRes ? `WMM2025 aqui: declinação ${f1(wmmRes.decl)}°, inclinação ${f1(wmmRes.incl)}°, campo total ${(wmmRes.F / 1000).toFixed(1)} µT.` : "A declinação automática aparece quando o GPS tiver posição.";
+}
+
+/* ===================== referência de norte ===================== */
+// offset: azimute verdadeiro = azimute no referencial do giroscópio + offset
+function frameCals(frame) { return cals.filter(c => c.frame === frame).sort((a, b) => a.t - b.t); }
+function offsetAt(t, frame) {
+  const fc = frameCals(frame); if (!fc.length) return null;
+  if (settings.drift !== "1") { let o = fc[0]; for (const c of fc) if (c.t <= t) o = c; return o.off; }
+  if (t <= fc[0].t) return fc[0].off;
+  for (let i = 1; i < fc.length; i++) {
+    if (t <= fc[i].t) { const a = fc[i - 1], b = fc[i], w = (t - a.t) / (b.t - a.t); return a.off + w * wrap180(b.off - a.off); }
+  }
+  return fc[fc.length - 1].off;
+}
+function currentRef() {
+  const fc = frameCals(S.frame); if (!fc.length) return null;
+  const last = fc[fc.length - 1];
+  return { off: last.off, src: last.src, t: last.t, unc: last.unc };
+}
+const SRC_NAME = { sun: "Sol", gps: "Ponto GPS", mag: "Magnética fora da rocha", az: "Azimute conhecido", manual: "Digitada" };
+
+/* ===================== geometria das medidas ===================== */
+// tudo no referencial do giroscópio (azimute relativo); offset aplicado depois
+function measure(M, kind) {
+  const out = {};
+  if (kind === "plane" || kind === "planeline") {
+    let n = axZ(M); if (n[2] < 0) n = neg(n);
+    out.dip = Math.acos(Math.min(1, n[2])) * R2D;
+    out.relDipDir = azOf(n);
+    if (kind === "planeline") {
+      let l = axY(M); l = vnorm([l[0] - dot(l, n) * n[0], l[1] - dot(l, n) * n[1], l[2] - dot(l, n) * n[2]]);
+      if (l[2] > 0) l = neg(l);
+      out.plunge = Math.asin(Math.min(1, -l[2])) * R2D;
+      out.relTrend = azOf(l);
+      const sAz = (out.relDipDir - 90) * D2R, s = [Math.sin(sAz), Math.cos(sAz), 0];
+      out.rake = Math.acos(Math.max(-1, Math.min(1, dot(s, l)))) * R2D;
+      if (out.dip < 1) out.rake = null;
+    }
+  } else {
+    let l = axY(M); if (l[2] > 0) l = neg(l);
+    out.plunge = Math.asin(Math.min(1, -l[2])) * R2D;
+    out.relTrend = azOf(l);
+  }
+  return out;
+}
+// eixo de visada: câmera traseira (-Z) ou borda superior (Y)
+function sightVec(M) { return sightAxis === "camera" ? neg(axZ(M)) : axY(M); }
+// vetor mais horizontal do aparelho, para comparar giroscópio x magnético
+const axes3 = M => [axX(M), axY(M), neg(axZ(M))];
+function horizIdx(M) { const c = axes3(M); let b = 0; for (let i = 1; i < 3; i++) if (Math.abs(c[i][2]) < Math.abs(c[b][2])) b = i; return b; }
+
+/* ===================== UI: abas ===================== */
+let curTab = "medir";
+$("tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  startSensors();
+  curTab = b.dataset.t;
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tab").forEach(s => s.classList.toggle("hide", s.id !== "tab-" + curTab));
+  if (curTab === "norte") { startCamera(); renderCalTable(); } else stopCamera();
+  if (curTab === "dados") renderData();
+  if (curTab === "estereo") renderStereo();
+});
+
+/* ===================== UI: medir ===================== */
+let kind = "plane";
+const KIND_HINT = {
+  plane: "Verso do celular apoiado no plano (acamamento, foliação, fratura…).",
+  line: "Borda comprida do celular ao longo da linha, topo apontando para onde ela mergulha.",
+  planeline: "Verso apoiado no plano e borda comprida sobre a lineação: dá plano, linha e pitch juntos."
+};
+function fillStructs() {
+  const sel = $("fSt"), prev = sel.value;
+  const list = kind === "line" ? STRUCTS.line : kind === "planeline" ? STRUCTS.plane.concat(STRUCTS.line) : STRUCTS.plane;
+  sel.innerHTML = list.map(s => `<option>${esc(s)}</option>`).join("");
+  if (list.includes(prev)) sel.value = prev;
+}
+$("kindSeg").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; startSensors();
+  kind = b.dataset.k; document.querySelectorAll("#kindSeg button").forEach(x => x.classList.toggle("on", x === b));
+  $("kindHint").textContent = KIND_HINT[kind]; fillStructs();
+});
+$("kindHint").textContent = KIND_HINT.plane; fillStructs();
+$("fStation").value = LS.get("lastStation", "");
+
+const northShift = () => settings.north === "mag" ? -(declNow() ?? 0) : 0; // verdadeiro -> exibido
+function fmtAz(relAz, off) { return off == null ? null : norm360(relAz + off + northShift()); }
+
+let smooth = null; // matriz suavizada para exibição
+function renderLive() {
+  const M = S.relM; if (!M) return;
+  // suavização simples por vetores
+  if (!smooth) smooth = M.map(r => r.slice());
+  else for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) smooth[i][j] = smooth[i][j] * 0.8 + M[i][j] * 0.2;
+  const Ms = orthonorm(smooth);
+  const ref = currentRef();
+  const off = ref ? ref.off : null;
+  const m = measure(Ms, kind);
+  const nm = settings.north === "mag" ? "mag." : "verd.";
+  let html = "";
+  const relCls = off == null ? " rel" : "";
+  if (m.dip != null) {
+    const dd = fmtAz(m.relDipDir, off), shown = dd == null ? norm360(m.relDipDir) : dd;
+    const strike = norm360(shown - 90);
+    if (settings.notation === "rhr")
+      html += rd("Direção (RHR) / dip", `<span class="v${relCls}">${pad3(strike)}/${pad2(m.dip)}</span>`, `dip dir ${pad3(shown)} · ${quadStrike(strike)}/${pad2(m.dip)}${quadDir(shown)}`);
+    else
+      html += rd("Dip dir / dip", `<span class="v${relCls}">${pad3(shown)}/${pad2(m.dip)}</span>`, `direção ${pad3(strike)} · ${quadStrike(strike)}/${pad2(m.dip)}${quadDir(shown)}`);
+  }
+  if (m.plunge != null) {
+    const tr = fmtAz(m.relTrend, off), shown = tr == null ? norm360(m.relTrend) : tr;
+    html += rd("Trend / plunge", `<span class="v${relCls}">${pad3(shown)}/${pad2(m.plunge)}</span>`, m.rake != null ? `pitch ${pad2(m.rake)}° da direção (RHR)` : (m.rake === null && kind === "planeline" ? "plano horizontal: sem pitch" : `rumo ${quadDir(shown)}`));
+  }
+  if (kind === "plane") {
+    html += rd("Mergulho preciso", `<span class="v">${f1(m.dip)}°</span>`, "só gravidade");
+  }
+  if (off == null) html += `<div class="rd wide s note warn" style="font-family:var(--font-ui)">Azimutes em cinza são <b>relativos</b> (sem norte). Faça uma visada na aba <b>Norte</b>. Mergulhos já estão corretos.</div>`;
+  $("readout").innerHTML = html;
+  drawLevel(Ms);
+}
+function rd(k, v, s) { return `<div class="rd"><div class="k">${k}</div>${v}<div class="s">${s || ""}</div></div>`; }
+function orthonorm(M) {
+  let y = vnorm(axY(M)), z = axZ(M);
+  z = vnorm([z[0] - dot(z, y) * y[0], z[1] - dot(z, y) * y[1], z[2] - dot(z, y) * y[2]]);
+  const x = [y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]];
+  return [[x[0], y[0], z[0]], [x[1], y[1], z[1]], [x[2], y[2], z[2]]];
+}
+function drawLevel(M) {
+  const cv = $("level"), g = cv.getContext("2d"), W = cv.width, c = W / 2, R = W / 2 - 8;
+  const css = getComputedStyle(document.documentElement);
+  g.clearRect(0, 0, W, W);
+  g.strokeStyle = css.getPropertyValue("--line"); g.lineWidth = 3;
+  g.beginPath(); g.arc(c, c, R, 0, 7); g.stroke();
+  g.beginPath(); g.arc(c, c, R * 0.33, 0, 7); g.stroke();
+  g.beginPath(); g.moveTo(c - R, c); g.lineTo(c + R, c); g.moveTo(c, c - R); g.lineTo(c, c + R); g.stroke();
+  // bolha: componente da gravidade no plano do aparelho (gravidade = -Z mundo em coordenadas do aparelho = terceira linha)
+  const gx = M[2][0], gy = M[2][1];
+  const k = R / Math.sin(30 * D2R);
+  let bx = gx * k, by = -gy * k; const L = Math.hypot(bx, by); if (L > R) { bx *= R / L; by *= R / L; }
+  const tilt = Math.acos(Math.min(1, Math.abs(M[2][2]))) * R2D;
+  g.fillStyle = tilt < 1 ? css.getPropertyValue("--accent") : css.getPropertyValue("--warn");
+  g.beginPath(); g.arc(c + bx, c + by, 14, 0, 7); g.fill();
+}
+
+/* status magnético e de norte, 4x por segundo */
+function renderStatus() {
+  const ref = currentRef();
+  const pill = $("stNorth"), cn = $("calNow");
+  if (!S.relM) { pill.className = "pill bad"; pill.textContent = "sem sensor"; }
+  else if (!ref) { pill.className = "pill bad"; pill.textContent = "sem referência"; cn.className = "pill bad"; cn.textContent = "nenhuma"; }
+  else {
+    const min = Math.round((Date.now() - ref.t) / 60000);
+    const cls = min > 20 ? "warn" : "ok";
+    pill.className = "pill " + cls; pill.textContent = `${SRC_NAME[ref.src]} · há ${min} min`;
+    cn.className = "pill " + cls; cn.textContent = `${SRC_NAME[ref.src]} ±${f1(ref.unc || 1)}° · há ${min} min`;
+  }
+  // GPS
+  if (S.pos) $("stGps").textContent = `±${Math.round(S.pos.acc)} m`;
+  // desvio magnético local: (bússola + declinação) − (giroscópio + offset)
+  const dEl = $("stDev"), alertEl = $("magAlert");
+  const decl = declNow();
+  if (S.relM && S.absM && ref && decl != null && performance.now() - S.absT < 2000) {
+    const idx = horizIdx(S.relM), v = axes3(S.relM)[idx], va = axes3(S.absM)[idx];
+    if (Math.abs(v[2]) < 0.8) {
+      const dv = wrap180(azOf(va) + decl - (azOf(v) + ref.off));
+      S.devSin = S.devSin * 0.85 + Math.sin(dv * D2R) * 0.15; S.devCos = S.devCos * 0.85 + Math.cos(dv * D2R) * 0.15;
+      S.dev = Math.atan2(S.devSin, S.devCos) * R2D;
+    }
+  } else if (!ref) S.dev = null;
+  if (S.dev == null) { dEl.textContent = S.absM ? "fixe o norte" : (S.relM ? "sem bússola" : "—"); alertEl.classList.add("hide"); }
+  else {
+    dEl.textContent = (S.dev >= 0 ? "+" : "") + f1(S.dev) + "°";
+    const lim = +settings.devLim || 3;
+    if (Math.abs(S.dev) > lim) {
+      alertEl.classList.remove("hide");
+      alertEl.innerHTML = `<b>Interferência magnética: ${f1(Math.abs(S.dev))}°.</b> A bússola magnética discorda do giroscópio. As medidas continuam pelo giroscópio, então não use a bússola magnética aqui. Se o desvio apareceu longe de rocha, refaça a visada.`;
+    } else alertEl.classList.add("hide");
+  }
+  if (S.relAbsFlag) showBanner("Este navegador entrega a orientação já presa ao magnetômetro, então o modo sem interferência não funciona aqui. Use o Google Chrome no Android.");
+  else if (!S.relM && sensorsStarted && performance.now() > 4000 && !$("banner").dataset.nosensor) { showBanner("Nenhum dado do giroscópio. Abra pelo Chrome no Android, em https, e confira se o aparelho tem giroscópio."); $("banner").dataset.nosensor = 1; }
+  else if (S.relM && $("banner").dataset.nosensor) { delete $("banner").dataset.nosensor; showBanner(""); }
+  // campo total
+  $("magF").textContent = S.magF ? `${S.magF.toFixed(1)} µT (esperado ${wmmRes ? (wmmRes.F / 1000).toFixed(1) : "?"})` : "não exposto pelo navegador";
+  if (S.absM) { $("magNow").textContent = `${pad3(azOf(sightVec(S.absM)))}° mag.`; }
+  else $("magNow").textContent = "indisponível";
+}
+setInterval(renderStatus, 250);
+(function loop() { if (curTab === "medir") renderLive(); if (curTab === "norte") renderAim(); requestAnimationFrame(loop); })();
+
+/* captura */
+let capturing = false;
+$("btnCapture").addEventListener("click", async () => {
+  startSensors();
+  if (!S.relM) { toast("Sem dados do giroscópio ainda."); return; }
+  const btn = $("btnCapture"); btn.disabled = true; btn.textContent = "Segure parado…";
+  await new Promise(r => setTimeout(r, 450));
+  relSamples = []; capturing = true;
+  await new Promise(r => setTimeout(r, 1000));
+  capturing = false; btn.disabled = false; btn.textContent = "Registrar medida";
+  const samples = relSamples.length ? relSamples : [S.relM];
+  // média dos eixos
+  const acc = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const M of samples) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) acc[i][j] += M[i][j];
+  const Mavg = orthonorm(acc);
+  // estabilidade: maior ângulo entre o normal médio e cada amostra
+  let spread = 0; const zAvg = axZ(Mavg), yAvg = axY(Mavg);
+  for (const M of samples) { spread = Math.max(spread, Math.acos(Math.min(1, dot(zAvg, axZ(M)))) * R2D, Math.acos(Math.min(1, dot(yAvg, axY(M)))) * R2D); }
+  const m = measure(Mavg, kind);
+  const pos = avgPos();
+  const t = Date.now();
+  const rec = Object.assign({
+    id: t.toString(36), t, frame: S.frame, kind,
+    st: $("fSt").value, station: $("fStation").value.trim(), note: $("fNote").value.trim(),
+    lat: pos?.lat ?? null, lon: pos?.lon ?? null, alt: pos?.alt ?? null, acc: pos?.acc ?? null,
+    decl: declNow(), dev: S.dev, spread: +spread.toFixed(2), n: samples.length
+  }, m);
+  records.push(rec); saveRecords(); LS.set("lastStation", rec.station);
+  try { navigator.vibrate && navigator.vibrate(spread > 1.5 ? [80, 60, 80, 60, 80] : 120); } catch (e) { }
+  const v = recValues(rec);
+  const lc = $("lastCap"); lc.classList.remove("hide");
+  lc.className = "note " + (spread > 1.5 || v.az == null ? "warn" : "ok");
+  lc.innerHTML = `<b>${esc(rec.st)}</b>: ${esc(describe(rec))}${spread > 1.5 ? `<br>Aparelho mexeu ${f1(spread)}° durante a média. Considere repetir.` : ""}${v.az == null ? "<br>Gravado sem norte: o azimute será calculado quando você fizer uma visada nesta sessão." : ""} <button id="undoCap" style="margin-left:6px;padding:4px 10px">Desfazer</button>`;
+  $("undoCap").onclick = () => { records = records.filter(r => r.id !== rec.id); saveRecords(); lc.classList.add("hide"); toast("Medida removida"); };
+});
+
+/* valores finais de um registro (verdadeiro) */
+function recValues(r) {
+  const off = r.offFixed != null ? r.offFixed : offsetAt(r.t, r.frame);
+  const o = { az: off, src: null };
+  if (off == null) return o;
+  if (r.relDipDir != null) { o.dipdir = norm360(r.relDipDir + off); o.strike = norm360(o.dipdir - 90); }
+  if (r.relTrend != null) o.trend = norm360(r.relTrend + off);
+  const fc = r.offFixed != null ? null : frameCals(r.frame);
+  o.src = r.src || (fc && fc.length ? (fc.length > 1 && settings.drift === "1" ? fc.map(c => SRC_NAME[c.src]).filter((x, i, a) => a.indexOf(x) === i).join(" + ") + " (deriva corrigida)" : SRC_NAME[fc[fc.length - 1].src]) : "");
+  return o;
+}
+function dispAz(az, r) { if (az == null) return null; return settings.north === "mag" ? norm360(az - (r.decl ?? declNow() ?? 0)) : az; }
+function describe(r) {
+  const v = recValues(r), parts = [];
+  if (r.dip != null) {
+    const dd = dispAz(v.dipdir, r);
+    if (dd == null) parts.push(`dip ${pad2(r.dip)}° (azimute pendente)`);
+    else parts.push(settings.notation === "rhr" ? `${pad3(norm360(dd - 90))}/${pad2(r.dip)}` : `${pad3(dd)}/${pad2(r.dip)}`);
+  }
+  if (r.plunge != null) {
+    const tr = dispAz(v.trend, r);
+    parts.push(tr == null ? `plunge ${pad2(r.plunge)}° (azimute pendente)` : `linha ${pad3(tr)}/${pad2(r.plunge)}`);
+  }
+  if (r.rake != null) parts.push(`pitch ${pad2(r.rake)}°`);
+  return parts.join(" · ");
+}
+
+/* ===================== UI: norte / visadas ===================== */
+let camStream = null;
+let calMode = "sun", sightAxis = LS.get("sightAxis", "camera");
+$("calSeg").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  calMode = b.dataset.c; document.querySelectorAll("#calSeg button").forEach(x => x.classList.toggle("on", x === b));
+  ["sun", "gps", "mag", "az"].forEach(k => $("cal" + k[0].toUpperCase() + k.slice(1)).classList.toggle("hide", k !== calMode));
+  if (calMode === "mag") setAxis("edge", false);
+});
+function setAxis(a, save = true) {
+  sightAxis = a; if (save) LS.set("sightAxis", a);
+  document.querySelectorAll("#axisSeg button").forEach(x => x.classList.toggle("on", x.dataset.a === a));
+  $("camBox").classList.toggle("hide", a !== "camera"); $("edgeHint").classList.toggle("hide", a !== "edge");
+  if (a === "camera" && curTab === "norte") startCamera(); else stopCamera();
+}
+$("axisSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setAxis(b.dataset.a); });
+setAxis(sightAxis);
+
+async function startCamera() {
+  if (sightAxis !== "camera" || camStream) return;
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+    const v = $("video"); v.srcObject = camStream; await v.play();
+  } catch (e) { $("camTxt").textContent = "Câmera indisponível. Use 'Mirar pela borda'."; camStream = null; }
+}
+function stopCamera() { if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; } }
+
+function fillTargets() {
+  const sel = $("gTarget"), prev = sel.value;
+  sel.innerHTML = `<option value="manual">Digitar coordenada</option>` + marks.map((m, i) => `<option value="${i}">${esc(m.name)} (±${Math.round(m.acc || 0)} m)</option>`).join("");
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  $("gManual").classList.toggle("hide", sel.value !== "manual");
+}
+$("gTarget").addEventListener("change", fillTargets);
+fillTargets();
+$("btnMarkA").addEventListener("click", () => {
+  startSensors();
+  const p = avgPos(); if (!p) { toast("Sem posição GPS ainda."); return; }
+  const name = "Marco " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  marks.unshift({ name, lat: p.lat, lon: p.lon, acc: p.acc, t: Date.now() }); marks = marks.slice(0, 20); LS.set("marks", marks);
+  fillTargets(); $("gTarget").value = "0"; fillTargets();
+  $("markInfo").textContent = `${name} gravado (±${Math.round(p.acc)} m). Ande 100 m ou mais e mire de volta.`;
+});
+function gpsTarget() {
+  const sel = $("gTarget").value;
+  if (sel === "manual") { const la = parseFloat($("gLat").value.replace(",", ".")), lo = parseFloat($("gLon").value.replace(",", ".")); if (isFinite(la) && isFinite(lo)) return { lat: la, lon: lo, acc: 0 }; return null; }
+  return marks[+sel] || null;
+}
+function targetAz() {
+  const p = avgPos(); const tg = gpsTarget(); if (!p || !tg) return null;
+  const bd = bearingDist(p.lat, p.lon, tg.lat, tg.lon);
+  const err = Math.hypot(p.acc || 5, tg.acc || 0);
+  return { az: bd.az, dist: bd.dist, unc: Math.atan2(err, bd.dist) * R2D };
+}
+
+function renderAim() {
+  const M = S.relM; const ref = currentRef();
+  let aimTxt = "—";
+  if (M) {
+    const v = sightVec(M), el = Math.asin(Math.max(-1, Math.min(1, v[2]))) * R2D;
+    const az = ref ? norm360(azOf(v) + ref.off) : null;
+    aimTxt = (az == null ? `rel ${pad3(azOf(v))}` : `${pad3(az)}° verd.`) + ` · alt ${f1(el)}°`;
+    $("camTxt").textContent = aimTxt;
+  }
+  $("aimNow").textContent = aimTxt;
+  if (S.pos) {
+    const sp = sunPos(Date.now(), S.pos.lat, S.pos.lon);
+    $("sunNow").textContent = sp.el < 0 ? "abaixo do horizonte" : `az ${f1(sp.az)}° · alt ${f1(sp.el)}°` + (sp.el > 65 ? " (alto demais)" : "");
+  } else $("sunNow").textContent = "aguardando GPS";
+  const ta = targetAz();
+  $("gAz").textContent = ta ? `${f1(ta.az)}° verd.` : "—";
+  $("gDist").textContent = ta ? `${Math.round(ta.dist)} m · ±${f1(ta.unc)}°` : "—";
+}
+
+$("btnCal").addEventListener("click", async () => {
+  startSensors();
+  if (!S.relM) { toast("Sem dados do giroscópio."); return; }
+  const btn = $("btnCal"); btn.disabled = true; btn.textContent = calMode === "mag" ? "Parado por 3 s…" : "Segure parado…";
+  await new Promise(r => setTimeout(r, 400));
+  const dur = calMode === "mag" ? 3000 : 1000;
+  const relV = [], absV = [];
+  const t0 = performance.now();
+  await new Promise(res => {
+    const iv = setInterval(() => {
+      if (S.relM) relV.push(sightVec(S.relM));
+      if (S.absM && calMode === "mag") absV.push(sightVec(S.absM));
+      if (performance.now() - t0 >= dur) { clearInterval(iv); res(); }
+    }, 40);
+  });
+  btn.disabled = false; btn.textContent = "Fixar o norte por esta visada";
+  const mean = arr => vnorm(arr.reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]], [0, 0, 0]));
+  const rv = mean(relV), relAz = azOf(rv), relEl = Math.asin(rv[2]) * R2D;
+  let trueAz, unc, extra = "", warn = "";
+  if (calMode === "sun") {
+    if (!S.pos) { toast("Precisa de GPS para calcular o sol."); return; }
+    const sp = sunPos(Date.now(), S.pos.lat, S.pos.lon);
+    if (sp.el < 2) { toast("Sol abaixo do horizonte."); return; }
+    trueAz = sp.az; unc = Math.min(15, 0.7 / Math.cos(sp.el * D2R));
+    extra = `Sol: az ${f1(sp.az)}°, alt ${f1(sp.el)}°. Mira: alt ${f1(relEl)}°.`;
+    if (Math.abs(relEl - sp.el) > 4) warn = `A altura da mira (${f1(relEl)}°) difere da do sol (${f1(sp.el)}°). Confira se o sol estava no centro.`;
+    if (sp.el > 65) warn += " Sol muito alto: o azimute fica impreciso.";
+  } else if (calMode === "gps") {
+    const ta = targetAz(); if (!ta) { toast("Defina o alvo e espere o GPS."); return; }
+    if (ta.dist < 30) { toast("Alvo perto demais (menos de 30 m)."); return; }
+    trueAz = ta.az; unc = ta.unc; extra = `Alvo a ${Math.round(ta.dist)} m, azimute ${f1(ta.az)}°.`;
+    if (ta.unc > 3) warn = `Incerteza alta (±${f1(ta.unc)}°): afaste-se mais do alvo ou espere o GPS melhorar.`;
+  } else if (calMode === "mag") {
+    if (!absV.length) { toast("Bússola magnética indisponível neste navegador."); return; }
+    const decl = declNow(); if (decl == null) { toast("Precisa da declinação (GPS ou manual em Ajustes)."); return; }
+    const av = mean(absV);
+    let maxDiff = 0; for (const v of absV) maxDiff = Math.max(maxDiff, Math.abs(wrap180(azOf(v) - azOf(av))));
+    trueAz = norm360(azOf(av) + decl); unc = Math.max(1.5, maxDiff);
+    extra = `Bússola ${f1(azOf(av))}° mag. + declinação ${f1(decl)}°.`;
+    if (maxDiff > 2) warn = `A bússola oscilou ${f1(maxDiff)}°. Afaste-se de metais e rocha e tente de novo.`;
+    if (S.magF && wmmRes && Math.abs(S.magF - wmmRes.F / 1000) / (wmmRes.F / 1000) > 0.25) warn += ` Campo medido ${S.magF.toFixed(0)} µT, esperado ${(wmmRes.F / 1000).toFixed(0)} µT: possível interferência.`;
+    S.magFRef = S.magF;
+  } else {
+    const a = parseFloat(String($("azKnown").value).replace(",", "."));
+    if (!isFinite(a)) { toast("Digite o azimute conhecido."); return; }
+    trueAz = norm360(a); unc = 1; extra = `Azimute informado ${f1(trueAz)}°.`;
+  }
+  const off = norm360(trueAz - relAz);
+  const prev = currentRef();
+  let closure = "";
+  if (prev) {
+    const err = wrap180(off - prev.off), min = (Date.now() - prev.t) / 60000;
+    closure = `Fechamento com a visada anterior: ${err >= 0 ? "+" : ""}${f1(err)}° em ${f1(min)} min.`;
+    LS.set("lastDrift", { err, min, t: Date.now() });
+  }
+  cals.push({ t: Date.now(), frame: S.frame, off, src: calMode, unc: +unc.toFixed(2), trueAz, relAz, note: extra });
+  saveCals(); showBanner(""); renderCalTable(); renderDrift();
+  const cr = $("calResult"); cr.classList.remove("hide"); cr.className = "note " + (warn ? "warn" : "ok");
+  cr.innerHTML = `<b>Norte fixado (±${f1(unc)}°).</b> ${esc(extra)} ${esc(closure)}${warn ? "<br>" + esc(warn) : ""}`;
+  try { navigator.vibrate && navigator.vibrate(150); } catch (e) { }
+});
+function renderDrift() { const d = LS.get("lastDrift", null); $("calDrift").textContent = d ? `${d.err >= 0 ? "+" : ""}${f1(d.err)}° em ${f1(d.min)} min` : "—"; }
+renderDrift();
+function renderCalTable() {
+  const fc = cals.slice().sort((a, b) => b.t - a.t).slice(0, 30);
+  $("calTable").innerHTML = `<tr><th>Hora</th><th>Fonte</th><th>±</th><th>Sessão</th></tr>` + fc.map(c =>
+    `<tr><td class="mono">${new Date(c.t).toLocaleTimeString("pt-BR")}</td><td>${SRC_NAME[c.src]}<br><span class="hint">${esc(c.note || "")}</span></td><td class="mono">${f1(c.unc)}°</td><td>${c.frame === S.frame ? "atual" : "anterior"}</td></tr>`).join("");
+}
+
+/* ===================== dados ===================== */
+function renderData() {
+  $("dataCount").textContent = `${records.length} medida${records.length === 1 ? "" : "s"}`;
+  const rows = records.slice().reverse().map(r => {
+    const v = recValues(r);
+    const pend = v.az == null && r.offFixed == null;
+    return `<tr><td class="mono">${new Date(r.t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}<br>${esc(r.station)}</td>
+      <td>${esc(r.st)}${r.note ? `<br><span class="hint">${esc(r.note)}</span>` : ""}</td>
+      <td class="mono">${esc(describe(r))}${pend ? '<br><span class="pill warn">sem norte</span>' : ""}${r.dev != null && Math.abs(r.dev) > (+settings.devLim || 3) ? `<br><span class="pill bad">desvio mag. ${f1(r.dev)}°</span>` : ""}</td>
+      <td><button data-del="${r.id}" style="padding:4px 8px" aria-label="apagar">✕</button></td></tr>`;
+  }).join("");
+  $("dataTable").innerHTML = `<tr><th>Data / estação</th><th>Estrutura</th><th>Medida (${settings.north === "mag" ? "mag." : "verd."})</th><th></th></tr>` + rows;
+}
+$("dataTable").addEventListener("click", e => {
+  const b = e.target.closest("button[data-del]"); if (!b) return;
+  if (!confirm("Apagar esta medida?")) return;
+  records = records.filter(r => r.id !== b.dataset.del); saveRecords(); renderData();
+});
+$("btnClear").addEventListener("click", () => { if (records.length && confirm("Apagar TODAS as medidas? Exporte antes se precisar.")) { records = []; saveRecords(); renderData(); } });
+
+let manKind = "plane";
+$("btnManual").addEventListener("click", () => $("manualBox").classList.toggle("hide"));
+$("manKind").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; manKind = b.dataset.k;
+  document.querySelectorAll("#manKind button").forEach(x => x.classList.toggle("on", x === b));
+  $("manL1").textContent = manKind === "plane" ? (settings.notation === "rhr" ? "Direção RHR (°)" : "Dip dir (°)") : "Trend (°)";
+  $("manL2").textContent = manKind === "plane" ? "Dip (°)" : "Plunge (°)";
+});
+$("btnManSave").addEventListener("click", () => {
+  const a = parseFloat($("man1").value), b = parseFloat($("man2").value);
+  if (!isFinite(a) || !isFinite(b) || b < 0 || b > 90) { toast("Valores inválidos."); return; }
+  let az = manKind === "plane" && settings.notation === "rhr" ? a + 90 : a;
+  if (settings.north === "mag") az += declNow() ?? 0; // guardar verdadeiro
+  const pos = avgPos(), t = Date.now();
+  const st = $("fSt").value;
+  const rec = { id: t.toString(36), t, frame: null, kind: manKind, st, station: $("fStation").value.trim(), note: $("fNote").value.trim(),
+    lat: pos?.lat ?? null, lon: pos?.lon ?? null, alt: pos?.alt ?? null, acc: pos?.acc ?? null, decl: declNow(), dev: null, offFixed: 0, src: "Digitada" };
+  if (manKind === "plane") { rec.relDipDir = norm360(az); rec.dip = b; } else { rec.relTrend = norm360(az); rec.plunge = b; }
+  if (manKind === "plane" && !STRUCTS.plane.includes(st)) rec.st = STRUCTS.plane[0];
+  if (manKind === "line" && !STRUCTS.line.includes(st)) rec.st = STRUCTS.line[0];
+  records.push(rec); saveRecords(); $("man1").value = $("man2").value = ""; renderData(); toast("Medida salva");
+});
+
+/* ===================== exportação ===================== */
+function download(name, mime, text) {
+  const blob = new Blob([text], { type: mime });
+  const file = new File([blob], name, { type: mime });
+  if (navigator.canShare && navigator.canShare({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+    navigator.share({ files: [file], title: name }).catch(() => saveBlob(name, blob));
+  } else saveBlob(name, blob);
+}
+function saveBlob(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+function exportRows() {
+  return records.map(r => {
+    const v = recValues(r), dc = r.decl ?? declNow() ?? 0;
+    const mag = a => a == null ? "" : f1(norm360(a - dc));
+    const tv = a => a == null ? "" : f1(a);
+    return {
+      id: r.id, data_hora: new Date(r.t).toISOString(), estacao: r.station, estrutura: r.st, tipo: { plane: "plano", line: "linha", planeline: "plano+linha" }[r.kind],
+      lat: r.lat == null ? "" : r.lat.toFixed(7), lon: r.lon == null ? "" : r.lon.toFixed(7), alt_m: r.alt == null ? "" : r.alt.toFixed(1), gps_prec_m: r.acc == null ? "" : r.acc.toFixed(1),
+      dipdir_verd: tv(v.dipdir), direcao_rhr_verd: tv(v.strike), dip: r.dip == null ? "" : f1(r.dip),
+      dipdir_mag: mag(v.dipdir), direcao_rhr_mag: mag(v.strike),
+      trend_verd: tv(v.trend), trend_mag: mag(v.trend), plunge: r.plunge == null ? "" : f1(r.plunge), pitch_rhr: r.rake == null ? "" : f1(r.rake),
+      declinacao: f1(dc), fonte_norte: v.az == null ? "SEM NORTE (só mergulho válido)" : v.src, desvio_mag_local: r.dev == null ? "" : f1(r.dev), instabilidade_graus: r.spread ?? "",
+      notas: r.note
+    };
+  });
+}
+function csvCell(x) { x = String(x ?? ""); return /[";\n,]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
+$("exCsv").addEventListener("click", () => {
+  const rows = exportRows(); if (!rows.length) { toast("Nada para exportar."); return; }
+  const head = Object.keys(rows[0]);
+  const txt = "﻿" + [head.join(";")].concat(rows.map(r => head.map(h => csvCell(r[h])).join(";"))).join("\r\n");
+  download(`estruturas_${stamp()}.csv`, "text/csv;charset=utf-8", txt);
+});
+$("exKml").addEventListener("click", () => {
+  const rows = exportRows().filter(r => r.lat !== ""); if (!rows.length) { toast("Nenhuma medida com GPS."); return; }
+  const pm = rows.map(r => {
+    const hd = r.dipdir_verd || r.trend_verd || 0;
+    const name = r.dip !== "" ? `${r.dipdir_verd ? pad3(+r.dipdir_verd) : "???"}/${pad2(+r.dip)}` : `${r.trend_verd ? pad3(+r.trend_verd) : "???"}→${pad2(+r.plunge)}`;
+    const desc = Object.entries(r).filter(([k, v]) => v !== "").map(([k, v]) => `<b>${esc(k)}</b>: ${esc(v)}`).join("<br>");
+    return `<Placemark><name>${esc(name)}</name><description><![CDATA[${desc}]]></description><styleUrl>#${r.tipo === "linha" ? "ln" : "pl"}</styleUrl><Style><IconStyle><heading>${hd}</heading></IconStyle></Style><Point><coordinates>${r.lon},${r.lat}${r.alt_m ? "," + r.alt_m : ""}</coordinates></Point></Placemark>`;
+  }).join("\n");
+  const kml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Estruturas ${stamp()}</name>
+<Style id="pl"><IconStyle><color>ff636e0f</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/arrow.png</href></Icon></IconStyle></Style>
+<Style id="ln"><IconStyle><color>ff2b3aa3</color><scale>1.0</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/arrow.png</href></Icon></IconStyle></Style>
+${pm}
+</Document></kml>`;
+  download(`estruturas_${stamp()}.kml`, "application/vnd.google-earth.kml+xml", kml);
+});
+$("exGeo").addEventListener("click", () => {
+  const rows = exportRows().filter(r => r.lat !== ""); if (!rows.length) { toast("Nenhuma medida com GPS."); return; }
+  const gj = { type: "FeatureCollection", features: rows.map(r => ({ type: "Feature", geometry: { type: "Point", coordinates: [+r.lon, +r.lat] }, properties: r })) };
+  download(`estruturas_${stamp()}.geojson`, "application/geo+json", JSON.stringify(gj, null, 1));
+});
+$("exJson").addEventListener("click", () => download(`bussola_backup_${stamp()}.json`, "application/json", JSON.stringify({ app: "bussola-geologica", v: 1, records, cals, marks, settings }, null, 1)));
+$("imJsonBtn").addEventListener("click", () => $("imJson").click());
+$("imJson").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text()); if (d.app !== "bussola-geologica") throw 0;
+    const ids = new Set(records.map(r => r.id)); let n = 0;
+    for (const r of d.records || []) if (!ids.has(r.id)) { records.push(r); n++; }
+    const ct = new Set(cals.map(c => c.t + ":" + c.frame)); for (const c of d.cals || []) if (!ct.has(c.t + ":" + c.frame)) cals.push(c);
+    records.sort((a, b) => a.t - b.t); saveRecords(); saveCals(); renderData(); toast(`${n} medidas importadas`);
+  } catch { toast("Arquivo não reconhecido."); }
+  e.target.value = "";
+});
+
+/* ===================== estereograma ===================== */
+function stProj(trend, plunge, R) { const r = R * Math.SQRT2 * Math.sin((90 - plunge) / 2 * D2R); return [r * Math.sin(trend * D2R), -r * Math.cos(trend * D2R)]; }
+const COLORS = ["#0f6e63", "#a33a2b", "#2f5fb3", "#9a5b00", "#7b3fa0", "#2a8a3e", "#c2185b", "#5d6865", "#00838f", "#6d4c41"];
+function renderStereo() {
+  const sel = $("stFilter"), prev = sel.value;
+  const types = [...new Set(records.map(r => r.st))];
+  sel.innerHTML = `<option value="">Todas</option>` + types.map(t => `<option>${esc(t)}</option>`).join("");
+  if (types.includes(prev)) sel.value = prev;
+  const R = 100, show = $("stShow").value, filt = sel.value;
+  const css = getComputedStyle(document.documentElement), fg = css.getPropertyValue("--fg"), line = css.getPropertyValue("--line"), muted = css.getPropertyValue("--muted");
+  let s = `<circle r="${R}" fill="none" stroke="${fg}" stroke-width="0.8"/>`;
+  s += `<line x1="-4" y1="0" x2="4" y2="0" stroke="${muted}" stroke-width="0.5"/><line x1="0" y1="-4" x2="0" y2="4" stroke="${muted}" stroke-width="0.5"/>`;
+  for (let a = 0; a < 360; a += 10) { const r1 = a % 90 === 0 ? R - 6 : R - 3; s += `<line x1="${R * Math.sin(a * D2R)}" y1="${-R * Math.cos(a * D2R)}" x2="${r1 * Math.sin(a * D2R)}" y2="${-r1 * Math.cos(a * D2R)}" stroke="${fg}" stroke-width="0.5"/>`; }
+  s += `<text x="0" y="${-R - 6}" text-anchor="middle" font-size="9" fill="${fg}" font-family="IBM Plex Sans,sans-serif" font-weight="600">N</text>`;
+  const legend = new Map(); let nShown = 0, nPend = 0;
+  for (const r of records) {
+    if (filt && r.st !== filt) continue;
+    const v = recValues(r);
+    if (!legend.has(r.st)) legend.set(r.st, COLORS[legend.size % COLORS.length]);
+    const colr = legend.get(r.st);
+    let any = false;
+    if (r.dip != null && v.dipdir != null) {
+      const dd = dispAz(v.dipdir, r);
+      if (show !== "poles") {
+        const sa = (dd - 90) * D2R, sv = [Math.sin(sa), Math.cos(sa), 0], dr = dd * D2R, dipr = r.dip * D2R;
+        const dv = [Math.sin(dr) * Math.cos(dipr), Math.cos(dr) * Math.cos(dipr), -Math.sin(dipr)];
+        let pts = [];
+        for (let a = 0; a <= 180; a += 3) { const c = Math.cos(a * D2R), sn = Math.sin(a * D2R); const w = [c * sv[0] + sn * dv[0], c * sv[1] + sn * dv[1], c * sv[2] + sn * dv[2]]; const pl = Math.asin(Math.min(1, -w[2])) * R2D; const p = stProj(azOf(w), Math.max(0, pl), R); pts.push(p.map(x => x.toFixed(2)).join(",")); }
+        s += `<polyline points="${pts.join(" ")}" fill="none" stroke="${colr}" stroke-width="0.9" opacity="0.85"/>`;
+      }
+      if (show !== "gc") { const p = stProj(dd + 180, 90 - r.dip, R); s += `<circle cx="${p[0].toFixed(2)}" cy="${p[1].toFixed(2)}" r="2.4" fill="${colr}"/>`; }
+      any = true;
+    }
+    if (r.plunge != null && v.trend != null) {
+      const p = stProj(dispAz(v.trend, r), r.plunge, R);
+      s += `<rect x="${(p[0] - 2.4).toFixed(2)}" y="${(p[1] - 2.4).toFixed(2)}" width="4.8" height="4.8" fill="none" stroke="${colr}" stroke-width="1.3" transform="rotate(45 ${p[0].toFixed(2)} ${p[1].toFixed(2)})"/>`;
+      any = true;
+    }
+    if (any) nShown++; else nPend++;
+  }
+  $("stereo").innerHTML = s;
+  $("stereoInfo").innerHTML = `${nShown} medida(s) plotada(s), norte ${settings.north === "mag" ? "magnético" : "verdadeiro"}. Círculo cheio = polo de plano; losango = linha.` + (nPend ? ` ${nPend} sem norte ficaram de fora.` : "") +
+    "<br>" + [...legend].map(([k, c]) => `<span style="color:${c}">●</span> ${esc(k)}`).join(" &nbsp; ");
+}
+$("stFilter").addEventListener("change", renderStereo);
+$("stShow").addEventListener("change", renderStereo);
+
+/* ===================== ajustes ===================== */
+function bindSetting(id, key) {
+  const el = $(id); el.value = settings[key];
+  el.addEventListener("change", () => { settings[key] = el.value; LS.set("settings", settings); renderDeclInfo(); if (curTab === "dados") renderData(); });
+}
+bindSetting("sNorth", "north"); bindSetting("sNotation", "notation"); bindSetting("sDeclMode", "declMode"); bindSetting("sDecl", "declManual"); bindSetting("sDrift", "drift"); bindSetting("sDevLim", "devLim");
+renderDeclInfo();
+
+/* iniciar: no Android os eventos não pedem gesto; no iOS o primeiro toque pede permissão */
+startSensors();
+document.addEventListener("click", () => { if (!wakeLock) requestWake(); }, { once: true });
+window.__bg = { measure, eulerMatrix, sunPos, WMM, bearingDist, offsetAt, recValues, S, get records() { return records; }, get cals() { return cals; } };
+</script>
+</body>
+</html>
