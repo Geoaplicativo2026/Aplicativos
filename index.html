@@ -75,6 +75,16 @@ button { font: inherit; color: inherit; }
 .dot.q1 { background: #1e9e5a; } .dot.q2 { background: #7cb342; } .dot.q3 { background: #e0a100; } .dot.q4 { background: #e65100; } .dot.q5 { background: #c62828; }
 .attrib { position: fixed; right: max(6px, env(safe-area-inset-right)); bottom: calc(env(safe-area-inset-bottom, 0px) + 64px); z-index: 4; font-size: 0.62rem; color: #222; background: rgba(255,255,255,.75); padding: 1px 6px; border-radius: 4px; pointer-events: none; max-width: 70%; text-align: right; }
 input[type=range] { width: 100%; accent-color: var(--accent); }
+.opbar { position: fixed; left: max(10px, env(safe-area-inset-left)); right: max(68px, calc(env(safe-area-inset-right) + 68px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 74px); z-index: 6; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 8px 12px; display: grid; gap: 4px; max-width: 460px; }
+.opbar .orow { display: grid; grid-template-columns: 74px 1fr 42px; gap: 8px; align-items: center; font-size: 0.82rem; }
+.opbar .orow b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opbar .orow span { font-family: var(--font-mono); font-size: 0.78rem; text-align: right; color: var(--muted); }
+.opbar .ohead { display: flex; align-items: center; gap: 8px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+.opbar .ohead button { border: 0; background: transparent; cursor: pointer; color: var(--accent); font-size: 0.8rem; font-weight: 600; padding: 2px 4px; }
+.opbar .ohead .x { margin-left: auto; color: var(--muted); font-size: 1.1rem; }
+body.measuring .opbar { display: none !important; }
+body.opbar-on .hud { bottom: calc(env(safe-area-inset-bottom, 0px) + 186px); }
+body.opbar-on .suggest { bottom: calc(env(safe-area-inset-bottom, 0px) + 250px); }
 .check { display: flex; gap: 10px; align-items: center; padding: 8px 0; cursor: pointer; }
 .check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
 .scale { pointer-events: none; font-size: 0.72rem; font-family: var(--font-mono); color: var(--fg); background: color-mix(in srgb, var(--surface) 80%, transparent); padding: 2px 6px 3px; border-radius: 4px; }
@@ -219,6 +229,7 @@ body.measuring .nav-hud, body.measuring .tapchip, body.measuring .suggest { disp
   <div class="scale" id="scale" hidden><span id="scaleTxt"></span><div class="bar" id="scaleBar"></div></div>
 </div>
 
+<div class="opbar" id="opBar" hidden></div>
 <div class="attrib" id="attrib" hidden>Imagens © Esri, Maxar, Earthstar Geographics</div>
 <div class="fab-col">
   <button class="fab" id="btnLayers" aria-label="Camadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg></button>
@@ -320,7 +331,7 @@ body.measuring .nav-hud, body.measuring .tapchip, body.measuring .suggest { disp
    Mapa GeoPDF de Campo · v1.0
    Tudo roda no aparelho: o PDF, os pontos e as fotos ficam no IndexedDB.
    ===================================================================== */
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -812,7 +823,7 @@ const S = {
   rec: null, tracks: [], navTo: null,
   mapList: [], shapes: [], meas: null, suggestOff: new Set(),
   coordMode: lsGet('coordMode', 'dd'),
-  layers: Object.assign({ base: 'sat', labels: false, pdfAlpha: 1, clip: true }, lsGet('layers', {})),
+  layers: Object.assign({ base: 'sat', labels: false, pdfAlpha: 1, satAlpha: 1, clip: true, opbar: true }, lsGet('layers', {})),
 };
 const canvas = $('#map'), ctx = canvas.getContext('2d');
 
@@ -939,7 +950,7 @@ async function showPage(n, view) {
   await S.page.render({ canvasContext: cx, viewport: vp }).promise;
   S.base = c; S.baseScale = bs;
   if (view && view.z) { S.z = view.z; S.tx = view.tx + (view.rel ? S.W / 2 : 0); S.ty = view.ty + (view.rel ? S.H / 2 : 0); } else fitView();
-  updateTitle(); busy(); requestDraw(); scheduleDetail();
+  updateTitle(); busy(); requestDraw(); scheduleDetail(); renderOpBar();
   if (S.map) { S.map.page = n; DB.put('maps', S.map).catch(() => {}); }
 }
 
@@ -995,16 +1006,17 @@ function draw() {
   ctx.setTransform(d, 0, 0, d, 0, 0);
   ctx.fillStyle = getComputedStyle(document.body).backgroundColor; ctx.fillRect(0, 0, S.W, S.H);
   const Ly = S.layers, sat = S.geo && Ly.base === 'sat';
-  if (sat) drawTiles(TILE_SAT, 1);
+  if (sat && Ly.satAlpha > 0.01) drawTiles(TILE_SAT, Ly.satAlpha);
   ctx.save();
-  ctx.globalAlpha = Ly.pdfAlpha;
+  const pa = pdfAlpha();
+  ctx.globalAlpha = pa;
   if (sat && Ly.clip && S.geo.bbox) { // esconde as margens: mostra só a área georreferenciada do PDF
     const b = S.geo.bbox;
     ctx.beginPath();
     [[b[0], b[1]], [b[0], b[3]], [b[2], b[3]], [b[2], b[1]]].forEach(([x, y], i) => { const [mx, my] = pdf2map(x, y); const [sx, sy] = m2s(mx, my); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
     ctx.closePath(); ctx.clip();
   }
-  if (Ly.pdfAlpha > 0.01) {
+  if (pa > 0.01) {
     if (S.base) {
       ctx.save(); ctx.imageSmoothingQuality = 'high';
       ctx.translate(S.tx, S.ty); const k = S.z / S.baseScale; ctx.scale(k, k);
@@ -1016,7 +1028,7 @@ function draw() {
     }
   }
   ctx.restore();
-  if (S.geo && Ly.base === 'sat' && Ly.labels) drawTiles(TILE_LBL, 1);
+  if (S.geo && Ly.base === 'sat' && Ly.labels && Ly.satAlpha > 0.01) drawTiles(TILE_LBL, Ly.satAlpha);
   $('#attrib').hidden = !sat;
   if (S.geo) drawOverlays();
   updateScale();
@@ -1082,6 +1094,28 @@ function drawTiles(tpl, alpha) {
   }
   ctx.restore();
 }
+// opacidade: cada PDF guarda a sua; o satélite tem uma só
+function pdfAlpha() { return S.map && S.map.alpha != null ? S.map.alpha : S.layers.pdfAlpha; }
+let saveAlphaT;
+function setPdfAlpha(v) {
+  if (S.map) { S.map.alpha = v; clearTimeout(saveAlphaT); saveAlphaT = setTimeout(() => DB.put('maps', S.map).catch(() => {}), 400); }
+  S.layers.pdfAlpha = v; lsSet('layers', S.layers); requestDraw();
+}
+function setSatAlpha(v) { S.layers.satAlpha = v; if (v > 0 && S.layers.base !== 'sat') S.layers.base = 'sat'; lsSet('layers', S.layers); requestDraw(); }
+function renderOpBar() {
+  const el = $('#opBar');
+  document.body.classList.toggle('opbar-on', !!(S.map && S.layers.opbar));
+  if (!S.map || !S.layers.opbar) { el.hidden = true; return; }
+  const pa = Math.round(pdfAlpha() * 100), sa = S.layers.base === 'sat' ? Math.round(S.layers.satAlpha * 100) : 0;
+  el.innerHTML = `<div class="ohead">Opacidade<button id="opMore">Mais opções</button><button class="x" id="opX" aria-label="Fechar">×</button></div>
+    <label class="orow"><b title="${esc(S.map.name)}">PDF</b><input type="range" id="opPdf" min="0" max="100" step="5" value="${pa}"><span id="opPdfV">${pa}%</span></label>
+    <label class="orow"><b>Satélite</b><input type="range" id="opSat" min="0" max="100" step="5" value="${sa}" ${S.geo ? '' : 'disabled'}><span id="opSatV">${S.geo ? sa + '%' : '—'}</span></label>`;
+  el.hidden = false;
+  $('#opPdf').oninput = (e) => { setPdfAlpha(e.target.value / 100); $('#opPdfV').textContent = e.target.value + '%'; };
+  $('#opSat').oninput = (e) => { setSatAlpha(e.target.value / 100); $('#opSatV').textContent = e.target.value + '%'; };
+  $('#opX').onclick = () => { S.layers.opbar = false; lsSet('layers', S.layers); renderOpBar(); };
+  $('#opMore').onclick = openLayers;
+}
 function openLayers() {
   const L = S.layers;
   const html = `
@@ -1089,19 +1123,24 @@ function openLayers() {
     <div class="seg" id="lyBase"><button data-k="none" class="${L.base === 'none' ? 'sel' : ''}">Nenhum</button><button data-k="sat" class="${L.base === 'sat' ? 'sel' : ''}">Imagem de satélite</button></div>
     ${!S.geo ? '<p class="note warn">A imagem de satélite aparece quando um mapa georreferenciado está aberto.</p>' : ''}
     <label class="check"><input type="checkbox" id="lyLabels" ${L.labels ? 'checked' : ''}> Nomes de lugares e limites sobre a imagem</label>
-    <div class="label">Transparência do PDF · <span id="lyAv">${Math.round(L.pdfAlpha * 100)}%</span> visível</div>
-    <input type="range" id="lyAlpha" min="0" max="100" step="5" value="${Math.round(L.pdfAlpha * 100)}">
-    <p class="hint">Diminua para ver a imagem de satélite por baixo do mapa. Em 0% só a imagem aparece.</p>
+    <div class="label">Opacidade do PDF${S.map ? ' “' + esc(S.map.name) + '”' : ''} · <span id="lyAv">${Math.round(pdfAlpha() * 100)}%</span></div>
+    <input type="range" id="lyAlpha" min="0" max="100" step="5" value="${Math.round(pdfAlpha() * 100)}">
+    <p class="hint">Cada PDF guarda a sua opacidade. Diminua para ver a imagem de satélite por baixo.</p>
+    <div class="label">Opacidade da imagem de satélite · <span id="lySv">${Math.round(L.satAlpha * 100)}%</span></div>
+    <input type="range" id="lySat" min="0" max="100" step="5" value="${Math.round(L.satAlpha * 100)}">
+    <label class="check"><input type="checkbox" id="lyBar" ${L.opbar ? 'checked' : ''}> Mostrar a barra de opacidade sobre o mapa</label>
     <label class="check"><input type="checkbox" id="lyClip" ${L.clip ? 'checked' : ''}> Esconder as margens do PDF (mostrar só a área do mapa)</label>
     <p class="note">A imagem vem da internet (Esri World Imagery, as mesmas fontes de satélite usadas pelo Google Earth, como Maxar). Sem sinal de internet, só aparece o que já foi carregado nesta sessão; o PDF, os pontos e o GPS continuam funcionando.</p>`;
   const sh = openSheet('layers', 'Camadas', html);
-  const save = () => { lsSet('layers', S.layers); requestDraw(); };
+  const save = () => { lsSet('layers', S.layers); requestDraw(); renderOpBar(); };
   $('#lyBase').onclick = (e) => { const k = e.target.dataset.k; if (!k) return; L.base = k; sh.querySelectorAll('#lyBase button').forEach((b) => b.classList.toggle('sel', b.dataset.k === k)); save(); };
   $('#lyLabels').onchange = (e) => { L.labels = e.target.checked; save(); };
   $('#lyClip').onchange = (e) => { L.clip = e.target.checked; save(); };
-  $('#lyAlpha').oninput = (e) => { L.pdfAlpha = e.target.value / 100; $('#lyAv').textContent = e.target.value + '%'; save(); };
+  $('#lyAlpha').oninput = (e) => { setPdfAlpha(e.target.value / 100); $('#lyAv').textContent = e.target.value + '%'; renderOpBar(); };
+  $('#lySat').oninput = (e) => { setSatAlpha(e.target.value / 100); $('#lySv').textContent = e.target.value + '%'; renderOpBar(); };
+  $('#lyBar').onchange = (e) => { L.opbar = e.target.checked; save(); };
 }
-$('#btnLayers').onclick = openLayers;
+$('#btnLayers').onclick = () => { if (!S.layers.opbar && S.map) { S.layers.opbar = true; lsSet('layers', S.layers); renderOpBar(); } else openLayers(); };
 
 function drawOverlays() {
   // trilhas salvas (mais claras) e a trilha sendo gravada
@@ -2047,7 +2086,7 @@ async function openMaps() {
     <div class="label">Ajuda</div>
     <div class="note">
       <b>Como usar:</b> adicione um ou vários PDFs, ligue o GPS no botão de alvo (à direita). Toque e segure no mapa para marcar um ponto em qualquer lugar; toque no mapa para ver a coordenada. Use dois dedos para aproximar.<br><br>
-      <b>Imagem de satélite:</b> no botão de camadas (à direita, acima do +), ligue o fundo de satélite e diminua a transparência do PDF para comparar o mapa com a imagem.<br><br>
+      <b>Opacidade:</b> use a barra sobre o mapa para clarear o PDF ou a imagem de satélite. Cada PDF guarda a sua. Se fechar a barra, o botão de camadas (à direita, acima do +) traz ela de volta.<br><br>
       <b>Medir:</b> toque em Medir, escolha Área ou Distância e toque no mapa para marcar os vértices (ou use “+ Minha posição” andando pelo terreno). Arraste um vértice para corrigir. Salve para guardar e exportar.<br><br>
       <b>Sem internet:</b> depois de aberto uma vez, o mapa, os pontos e as fotos ficam guardados neste aparelho e no navegador. Não limpe os dados do navegador sem exportar antes.<br><br>
       <b>GPS:</b> o navegador só libera a localização em páginas <b>https</b>. Se o GPS não ligar ao abrir o arquivo direto do celular, publique o arquivo num endereço https (por exemplo, GitHub Pages ou Netlify) e abra por lá.
@@ -2063,7 +2102,7 @@ async function openMaps() {
   s.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
     if (!confirmInline(b, 'Confirmar')) return;
     const id = b.dataset.del; await DB.del('maps', id); await DB.del('blobs', id); await refreshMapList();
-    if (S.map && S.map.id === id) { S.map = null; S.pdf = null; S.page = null; S.base = null; S.detail = null; S.geo = null; S.vp1 = null; $('#empty').hidden = false; updateTitle(); requestDraw(); }
+    if (S.map && S.map.id === id) { S.map = null; S.pdf = null; S.page = null; S.base = null; S.detail = null; S.geo = null; S.vp1 = null; $('#empty').hidden = false; updateTitle(); requestDraw(); renderOpBar(); }
     openMaps();
   }));
 }
