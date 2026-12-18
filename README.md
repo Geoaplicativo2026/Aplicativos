@@ -1,8 +1,8 @@
 # Aplicativos
 
-## Mapa GeoPDF de Campo V1.4
+## Mapa GeoPDF de Campo V1.5
 
-App web para abrir GeoPDFs e ver a posição GPS no celular. Versão 1.4: GPS mais confiável (reinício automático quando a leitura trava, ao voltar para o app e após erros; posição aproximada rápida; diagnóstico). Inclui satélite ao fundo com opacidade, vários PDFs e ferramenta de medir.
+App web para abrir GeoPDFs e ver a posição GPS no celular. Versão 1.5: GPS liga sozinho ao abrir o app; GPS mais confiável (reinício automático quando a leitura trava, ao voltar para o app e após erros; posição aproximada rápida; diagnóstico). Inclui satélite ao fundo com opacidade, vários PDFs e ferramenta de medir.
 
 Abrir: https://geoaplicativo2026.github.io/Aplicativos/
 

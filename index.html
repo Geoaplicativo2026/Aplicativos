@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0f6e63">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Mapa GeoPDF de Campo V1.4</title>
+<title>Mapa GeoPDF de Campo V1.5</title>
 <style>
 /* Layout: o mapa ocupa a tela inteira; barra de título em cima, botões de ação embaixo, painéis sobem de baixo */
 :root {
@@ -204,7 +204,7 @@ body.measuring .nav-hud, body.measuring .tapchip, body.measuring .suggest { disp
 
 <header class="top">
   <div class="ttl">
-    <h1 id="mapTitle">Mapa GeoPDF de Campo V1.4</h1>
+    <h1 id="mapTitle">Mapa GeoPDF de Campo V1.5</h1>
     <div class="sub" id="mapSub">Abra um PDF georreferenciado</div>
   </div>
   <button class="icon-btn" id="btnPage" title="Página" hidden aria-label="Trocar página"><span id="pageLbl" style="font-size:.8rem;font-weight:600">1/1</span></button>
@@ -328,10 +328,10 @@ body.measuring .nav-hud, body.measuring .tapchip, body.measuring .suggest { disp
 <script>
 "use strict";
 /* =====================================================================
-   Mapa GeoPDF de Campo · V1.4
+   Mapa GeoPDF de Campo · V1.5
    Tudo roda no aparelho: o PDF, os pontos e as fotos ficam no IndexedDB.
    ===================================================================== */
-const APP_VERSION = '1.4';
+const APP_VERSION = '1.5';
 const APP_NAME = 'Mapa GeoPDF de Campo V' + APP_VERSION;
 document.title = APP_NAME;
 const $ = (s) => document.querySelector(s);
@@ -2224,12 +2224,12 @@ async function persistStorage() { try { if (navigator.storage && navigator.stora
       }
     } catch (e) { console.warn(e); }
   }
-  // religa o GPS sozinho se a permissão já foi dada (ou se estava ligado na última vez)
-  try {
-    let st = null; if (navigator.permissions) st = (await navigator.permissions.query({ name: 'geolocation' })).state;
-    S.gpsPerm = st;
-    if (!S.gpsOn && (st === 'granted' || (st !== 'denied' && lsGet('gpsOn', false)))) startGPS();
-  } catch {}
+  // V1.5: o GPS liga sozinho ao abrir o app (na 1ª vez o navegador pede a permissão)
+  try { if (navigator.permissions) S.gpsPerm = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch {}
+  if (!S.gpsOn) startGPS();
+  if (!S.fix && !S.gpsDenied) setFollow(true);
+  // iPhone: a bússola só pode ser liberada num toque; libera no primeiro toque na tela
+  window.addEventListener('pointerdown', () => { compassOn = false; startCompass(); }, { once: true, capture: true });
   updateGpsUI(); requestDraw();
 })();
 </script>
