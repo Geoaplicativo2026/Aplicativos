@@ -1,8 +1,8 @@
 # Aplicativos
 
-## Mapa GeoPDF de Campo
+## Mapa GeoPDF de Campo V1.4
 
-App web para abrir GeoPDFs e ver a posição GPS no celular. Versão 1.3: imagem de satélite ao fundo (Esri World Imagery) com barra de opacidade do PDF e do satélite, vários PDFs guardados e ferramenta para desenhar áreas e medir distâncias.
+App web para abrir GeoPDFs e ver a posição GPS no celular. Versão 1.4: GPS mais confiável (reinício automático quando a leitura trava, ao voltar para o app e após erros; posição aproximada rápida; diagnóstico). Inclui satélite ao fundo com opacidade, vários PDFs e ferramenta de medir.
 
 Abrir: https://geoaplicativo2026.github.io/Aplicativos/
 

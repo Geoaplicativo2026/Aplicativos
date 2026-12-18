@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0f6e63">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Mapa GeoPDF de Campo</title>
+<title>Mapa GeoPDF de Campo V1.4</title>
 <style>
 /* Layout: o mapa ocupa a tela inteira; barra de título em cima, botões de ação embaixo, painéis sobem de baixo */
 :root {
@@ -204,8 +204,8 @@ body.measuring .nav-hud, body.measuring .tapchip, body.measuring .suggest { disp
 
 <header class="top">
   <div class="ttl">
-    <h1 id="mapTitle">Mapa GeoPDF de Campo</h1>
-    <div class="sub" id="mapSub">Versão 1.0 · abra um PDF georreferenciado</div>
+    <h1 id="mapTitle">Mapa GeoPDF de Campo V1.4</h1>
+    <div class="sub" id="mapSub">Abra um PDF georreferenciado</div>
   </div>
   <button class="icon-btn" id="btnPage" title="Página" hidden aria-label="Trocar página"><span id="pageLbl" style="font-size:.8rem;font-weight:600">1/1</span></button>
 </header>
@@ -328,10 +328,12 @@ body.measuring .nav-hud, body.measuring .tapchip, body.measuring .suggest { disp
 <script>
 "use strict";
 /* =====================================================================
-   Mapa GeoPDF de Campo · v1.0
+   Mapa GeoPDF de Campo · V1.4
    Tudo roda no aparelho: o PDF, os pontos e as fotos ficam no IndexedDB.
    ===================================================================== */
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.4';
+const APP_NAME = 'Mapa GeoPDF de Campo V' + APP_VERSION;
+document.title = APP_NAME;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -820,7 +822,7 @@ const S = {
   points: [], thumbs: new Map(),
   fix: null, watch: null, follow: false, accHist: [], fixCount: 0, firstFixAt: 0, gpsStartAt: 0, gpsErr: null,
   compass: null, wake: null,
-  rec: null, tracks: [], navTo: null,
+  rec: null, tracks: [], navTo: null, gpsOn: false, gpsDenied: false, gpsRestarts: 0, gpsPerm: null,
   mapList: [], shapes: [], meas: null, suggestOff: new Set(),
   coordMode: lsGet('coordMode', 'dd'),
   layers: Object.assign({ base: 'sat', labels: false, pdfAlpha: 1, satAlpha: 1, clip: true, opbar: true }, lsGet('layers', {})),
@@ -927,7 +929,7 @@ async function loadMap(rec, buf) {
     if (!rec.cover) { rec.cover = coverOf(S.geos); rec.pages = S.geos.length; DB.put('maps', rec).then(refreshMapList).catch(() => {}); }
     $('#empty').hidden = true; hideSuggest();
     await showPage(Math.min(rec.page || 1, S.pdf.numPages), rec.view);
-    if (S.geo && !S.watch) startGPS();
+    if (S.geo && !S.gpsOn) startGPS();
   } catch (e) {
     console.error(e); toast('Erro ao abrir o mapa: ' + (e.message || e), 5000);
   } finally { busy(); }
@@ -955,9 +957,9 @@ async function showPage(n, view) {
 }
 
 function updateTitle() {
-  $('#mapTitle').textContent = S.map ? S.map.name : 'Mapa GeoPDF de Campo';
+  $('#mapTitle').textContent = S.map ? S.map.name : APP_NAME;
   const sub = $('#mapSub');
-  if (!S.map) { sub.textContent = 'Versão ' + APP_VERSION; return; }
+  if (!S.map) { sub.textContent = 'Abra um PDF georreferenciado'; return; }
   sub.innerHTML = S.geo ? `<span class="badge">Georreferenciado</span>${esc(S.geo.label)}` : `<span class="badge no">Sem georreferência</span>só visualização`;
   const multi = S.pdf && S.pdf.numPages > 1;
   $('#btnPage').hidden = !multi;
@@ -1216,7 +1218,7 @@ function drawOverlays() {
         ctx.restore();
       }
       ctx.beginPath(); ctx.arc(s[0], s[1], 9, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
-      ctx.beginPath(); ctx.arc(s[0], s[1], 6.5, 0, 7); ctx.fillStyle = '#1a73e8'; ctx.fill();
+      ctx.beginPath(); ctx.arc(s[0], s[1], 6.5, 0, 7); ctx.fillStyle = fixAge() > 10000 ? '#9aa0a6' : '#1a73e8'; ctx.fill();
     } else {
       // seta na borda apontando para a posição
       const cx = S.W / 2, cy = S.H / 2, ang = Math.atan2(s[1] - cy, s[0] - cx);
@@ -1406,36 +1408,100 @@ function handleTap(x, y) {
 function hideTapChip() { $('#tapChip').hidden = true; }
 
 /* ===================== GPS ===================== */
+// O GPS do navegador às vezes "trava" (aba em segundo plano, tela apagada, troca de rede, erro de tempo).
+// Por isso: S.gpsOn guarda a intenção do usuário, e um vigia reinicia a leitura quando ela para.
+const GPS_OPTS = { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 };
+const GPS_STALE = 25000;   // sem leitura por 25 s: reinicia
+let gpsDog = 0, gpsRetryT = 0, permStatus = null;
+function gpsSupported() {
+  if (!('geolocation' in navigator)) { S.gpsErr = 'Este navegador não tem acesso ao GPS. Use o Chrome (Android) ou o Safari (iPhone).'; return false; }
+  if (!window.isSecureContext) { S.gpsErr = 'O navegador só libera o GPS em páginas https. Abra pelo link https://geoaplicativo2026.github.io/Aplicativos/'; return false; }
+  return true;
+}
 function startGPS() {
-  if (!('geolocation' in navigator)) { S.gpsErr = 'Este navegador não tem acesso ao GPS.'; updateGpsUI(); return; }
-  if (!window.isSecureContext) { S.gpsErr = 'O navegador só libera o GPS em páginas seguras (https). Veja as instruções em Mapas › Ajuda.'; updateGpsUI(); }
-  if (S.watch != null) return;
-  S.gpsStartAt = Date.now(); S.gpsErr = null;
-  S.watch = navigator.geolocation.watchPosition(onFix, onGpsErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 60000 });
+  S.gpsOn = true; lsSet('gpsOn', true);
+  if (!gpsSupported()) { updateGpsUI(); return; }
+  S.gpsErr = null; S.gpsStartAt = S.gpsStartAt || Date.now(); S.lastGpsEvent = Date.now();
+  beginWatch();
+  // posição rápida e aproximada (rede/último GPS) enquanto o GPS de alta precisão não responde
+  try { navigator.geolocation.getCurrentPosition((p) => { if (!S.fix) onFix(p, true); }, () => {}, { enableHighAccuracy: false, maximumAge: 120000, timeout: 10000 }); } catch {}
+  clearInterval(gpsDog); gpsDog = setInterval(gpsWatchdog, 5000);
+  watchPermission();
   startCompass(); keepAwake(true); updateGpsUI();
 }
+function beginWatch() {
+  if (S.watch != null) { try { navigator.geolocation.clearWatch(S.watch); } catch {} S.watch = null; }
+  try { S.watch = navigator.geolocation.watchPosition((p) => onFix(p, false), onGpsErr, GPS_OPTS); }
+  catch (e) { S.gpsErr = 'Não foi possível ligar o GPS: ' + (e.message || e); }
+  S.watchStartedAt = Date.now();
+}
+function restartGPS(reason) {
+  if (!S.gpsOn || !gpsSupported()) return;
+  S.gpsRestarts = (S.gpsRestarts || 0) + 1; S.lastRestartReason = reason || '';
+  beginWatch(); updateGpsUI();
+}
+function gpsWatchdog() {
+  if (!S.gpsOn || document.visibilityState === 'hidden' || S.gpsDenied) return;
+  const last = Math.max(S.fix ? S.fix.rx : 0, S.watchStartedAt || 0);
+  if (Date.now() - last > GPS_STALE) {
+    restartGPS('sem leitura por ' + Math.round((Date.now() - last) / 1000) + ' s');
+    // a cada 2 reinícios sem sucesso, tenta também a posição por rede
+    if (S.gpsRestarts % 2 === 0) try { navigator.geolocation.getCurrentPosition((p) => onFix(p, true), () => {}, { enableHighAccuracy: false, maximumAge: 30000, timeout: 15000 }); } catch {}
+  }
+  updateGpsUI();
+}
+async function watchPermission() {
+  try {
+    if (permStatus || !navigator.permissions) return;
+    permStatus = await navigator.permissions.query({ name: 'geolocation' });
+    S.gpsPerm = permStatus.state;
+    permStatus.onchange = () => {
+      S.gpsPerm = permStatus.state;
+      if (permStatus.state === 'granted' && S.gpsOn) { S.gpsDenied = false; S.gpsErr = null; startGPS(); toast('Localização liberada. GPS ligado.'); }
+      if (permStatus.state === 'denied') { S.gpsDenied = true; }
+      updateGpsUI(); if (sheetUpdate) sheetUpdate();
+    };
+  } catch {}
+}
 function stopGPS() {
-  if (S.watch != null) navigator.geolocation.clearWatch(S.watch);
+  S.gpsOn = false; lsSet('gpsOn', false);
+  clearInterval(gpsDog); clearTimeout(gpsRetryT);
+  if (S.watch != null) try { navigator.geolocation.clearWatch(S.watch); } catch {}
   S.watch = null; S.fix = null; setFollow(false); keepAwake(false); updateGpsUI(); requestDraw();
 }
-function onFix(p) {
-  const c = p.coords;
-  S.fix = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, alt: c.altitude, altAcc: c.altitudeAccuracy, speed: c.speed, heading: c.heading, t: p.timestamp || Date.now() };
-  S.gpsErr = null; S.fixCount++;
-  if (!S.firstFixAt) S.firstFixAt = Date.now();
-  S.accHist.push([Date.now(), c.accuracy]); if (S.accHist.length > 120) S.accHist.shift();
-  if (S.rec) addTrackPoint(S.fix);
+function onFix(p, coarse) {
+  const c = p.coords, now = Date.now();
+  if (!isFinite(c.latitude) || !isFinite(c.longitude) || (c.latitude === 0 && c.longitude === 0)) return;
+  S.lastGpsEvent = now;
+  const prev = S.fix;
+  // descarta um salto para uma posição muito pior (Wi-Fi/rede) logo depois de uma boa leitura do GPS
+  if (prev && now - prev.rx < 15000 && c.accuracy > 100 && c.accuracy > prev.acc * 4) { S.skipped = (S.skipped || 0) + 1; return; }
+  if (coarse && prev && now - prev.rx < 60000) return;
+  S.fix = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, alt: c.altitude, altAcc: c.altitudeAccuracy, speed: c.speed, heading: c.heading, t: p.timestamp || now, rx: now, coarse: !!coarse };
+  S.gpsErr = null; S.gpsDenied = false; S.fixCount++;
+  if (!S.firstFixAt) S.firstFixAt = now;
+  S.accHist.push([now, c.accuracy]); if (S.accHist.length > 120) S.accHist.shift();
+  if (S.rec && !coarse) addTrackPoint(S.fix);
   if (S.follow) centerOn(S.fix.lat, S.fix.lon);
   updateGpsUI(); updateNavHud(); requestDraw(); maybeSuggest();
   if (sheetUpdate) sheetUpdate();
 }
 function onGpsErr(e) {
-  S.gpsErr = e.code === 1 ? 'Permissão de localização negada. Libere a localização para este site nas configurações do navegador.'
-    : e.code === 2 ? 'Posição indisponível. Verifique se a localização (GPS) do celular está ligada.'
-    : 'Ainda sem sinal de GPS. Vá para um local com céu aberto.';
-  if (e.code === 1) { S.watch = null; keepAwake(false); }
+  S.lastGpsErrCode = e.code;
+  if (e.code === 1) {
+    S.gpsDenied = true;
+    S.gpsErr = 'Localização bloqueada para este site. No Chrome: toque no cadeado ao lado do endereço › Permissões › Localização › Permitir. Confira também se o Chrome tem permissão de localização nas configurações do celular.';
+    if (S.watch != null) try { navigator.geolocation.clearWatch(S.watch); } catch {}
+    S.watch = null; keepAwake(false); watchPermission();
+  } else {
+    S.gpsErr = e.code === 2 ? 'Posição indisponível. Ligue a localização do celular (de preferência em alta precisão / “Localização precisa”).'
+      : 'Sem sinal do GPS no momento. Vá para um local com céu aberto; o app continua tentando.';
+    // alguns navegadores encerram a leitura após um erro: tenta de novo em 3 s
+    clearTimeout(gpsRetryT); gpsRetryT = setTimeout(() => { if (S.gpsOn && !S.gpsDenied) restartGPS('erro ' + e.code); }, 3000);
+  }
   updateGpsUI(); if (sheetUpdate) sheetUpdate();
 }
+const fixAge = () => (S.fix ? Date.now() - S.fix.rx : Infinity);
 function quality(acc) {
   if (acc == null) return { q: 0, txt: 'Sem posição', bars: 0 };
   if (acc <= 5) return { q: 1, txt: 'Excelente', bars: 5 };
@@ -1447,12 +1513,14 @@ function quality(acc) {
 function updateGpsUI() {
   const dot = $('#gpsDot'), t = $('#gpsTxt');
   const btn = $('#btnLocate');
-  btn.classList.toggle('on', S.follow); btn.classList.toggle('half', !S.follow && S.watch != null);
-  if (S.watch == null) { dot.className = 'dot'; t.textContent = S.gpsErr ? 'GPS: erro' : 'GPS desligado'; return; }
+  btn.classList.toggle('on', S.follow); btn.classList.toggle('half', !S.follow && !!S.gpsOn);
+  if (!S.gpsOn) { dot.className = 'dot'; t.textContent = 'GPS desligado · tocar para ligar'; return; }
+  if (S.gpsDenied) { dot.className = 'dot q5'; t.textContent = 'GPS bloqueado · tocar para ver como liberar'; return; }
   if (!S.fix) { dot.className = 'dot'; t.textContent = S.gpsErr ? 'GPS: ' + (S.gpsErr.split('.')[0]) : 'Procurando sinal…'; return; }
-  const q = quality(S.fix.acc);
-  dot.className = 'dot q' + q.q;
-  let s = '± ' + nf(S.fix.acc, S.fix.acc < 10 ? 1 : 0) + ' m';
+  const q = quality(S.fix.acc), age = fixAge();
+  dot.className = 'dot q' + q.q + (age > 10000 ? '' : '');
+  if (age > 10000) { dot.className = 'dot'; t.textContent = 'Sinal perdido há ' + Math.round(age / 1000) + ' s · tentando…'; return; }
+  let s = (S.fix.coarse ? '≈ ' : '± ') + nf(S.fix.acc, S.fix.acc < 10 ? 1 : 0) + ' m' + (S.fix.coarse ? ' (aprox.)' : '');
   if (S.fix.alt != null) s += ' · ' + nf(S.fix.alt) + ' m alt.';
   if (S.geo && !insidePage(S.fix.lat, S.fix.lon)) s += ' · fora do mapa';
   if (S.rec) s += ' · ● gravando';
@@ -1503,16 +1571,22 @@ async function keepAwake(on) {
     if (!on && S.wake) { await S.wake.release(); S.wake = null; }
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.watch != null) keepAwake(true); });
+// ao voltar para o app (tela ligada de novo, troca de aba) o navegador pode ter congelado o GPS: reinicia
+function onResume() { if (document.visibilityState !== 'visible' || !S.gpsOn) return; keepAwake(true); if (!S.gpsDenied && fixAge() > 5000) restartGPS('voltou ao app'); updateGpsUI(); }
+document.addEventListener('visibilitychange', onResume);
+window.addEventListener('pageshow', onResume);
+window.addEventListener('focus', onResume);
+window.addEventListener('online', onResume);
+setInterval(() => { if (S.gpsOn) { updateGpsUI(); requestDraw(); } }, 2000);
 
 $('#btnLocate').onclick = () => {
-  if (S.watch == null) { startGPS(); setFollow(true); toast('Procurando sua posição…'); return; }
-  if (!S.fix) { toast('Ainda procurando sinal de GPS…'); return; }
+  if (!S.gpsOn || S.gpsDenied) { startGPS(); setFollow(true); toast(S.gpsDenied ? 'Localização bloqueada: veja como liberar em Satélites.' : 'Procurando sua posição…', 4000); return; }
+  if (!S.fix) { restartGPS('botão'); setFollow(true); toast('Ainda procurando sinal de GPS… reiniciei a leitura.'); return; }
   if (!S.geo) { toast('Este mapa não tem georreferência.'); return; }
   if (!insidePage(S.fix.lat, S.fix.lon)) toast('Você está fora da área deste mapa.');
   setFollow(true); centerOn(S.fix.lat, S.fix.lon);
 };
-$('#gpsChip').onclick = () => openGnss();
+$('#gpsChip').onclick = () => { if (!S.gpsOn) startGPS(); openGnss(); };
 $('#btnGnss').onclick = () => openGnss();
 
 /* ===================== TRILHA ===================== */
@@ -1530,7 +1604,7 @@ async function toggleTrack() {
     if (r.pts.length > 1) { r.ended = Date.now(); await DB.put('tracks', r); S.tracks.push(r); toast('Trilha salva: ' + fmtDist(trackLength(r.pts))); }
     else { await DB.del('tracks', r.id).catch(() => {}); toast('Trilha descartada (sem deslocamento).'); }
   } else {
-    if (S.watch == null) startGPS();
+    if (!S.gpsOn) startGPS();
     S.rec = { id: uid(), name: 'Trilha ' + new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), created: Date.now(), pts: [] };
     toast('Gravando trilha. Mantenha a tela ligada.');
   }
@@ -1539,7 +1613,7 @@ async function toggleTrack() {
 
 /* ===================== PAINEL DE SATÉLITES / GNSS ===================== */
 function openGnss() {
-  if (S.watch == null && !S.gpsErr) startGPS();
+  if (!S.gpsOn) startGPS();
   const render = () => {
     const f = S.fix, q = quality(f && f.acc);
     const age = f ? Math.round((Date.now() - f.t) / 1000) : null;
@@ -1547,7 +1621,7 @@ function openGnss() {
     const hd = currentHeading();
     const body = `
       <div class="qual"><div class="bars">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= q.bars ? 'on' : ''}" style="height:${6 + i * 4}px"></i>`).join('')}</div>
-        <div class="txt"><b>${esc(q.txt)}</b><span>${S.watch == null ? 'GPS desligado' : f ? 'Precisão estimada de ± ' + nf(f.acc, 1) + ' m · atualizado há ' + age + ' s' : 'Procurando sinal…'}</span></div></div>
+        <div class="txt"><b>${esc(q.txt)}</b><span>${!S.gpsOn ? 'GPS desligado' : S.gpsDenied ? 'Localização bloqueada' : f && fixAge() > 10000 ? 'Sinal perdido há ' + Math.round(fixAge() / 1000) + ' s · tentando de novo' : f ? 'Precisão estimada de ± ' + nf(f.acc, 1) + ' m · atualizado há ' + age + ' s' : 'Procurando sinal…'}</span></div></div>
       ${S.gpsErr ? `<p class="note bad">${esc(S.gpsErr)}</p>` : ''}
       <div class="label">Posição</div>
       <div class="coords">${f ? esc(fmtCoord(f.lat, f.lon, 'dd')) + '<br>' + esc(fmtCoord(f.lat, f.lon, 'dms')) + '<br>' + esc(fmtCoord(f.lat, f.lon, 'utm')) : '—'}</div>
@@ -1570,7 +1644,15 @@ function openGnss() {
       <div class="seg" id="gFmt">${[['dd', 'Graus decimais'], ['dms', 'GMS'], ['utm', 'UTM']].map(([k, l]) => `<button data-k="${k}" class="${S.coordMode === k ? 'sel' : ''}">${l}</button>`).join('')}</div>
       <div class="label">E a lista de satélites?</div>
       <p class="note">Os navegadores de internet (Chrome, Safari, Firefox) não informam a um site quais satélites estão sendo usados nem a força do sinal de cada um. Eles entregam só a posição já calculada e a precisão estimada, que é o que esta tela mostra. A qualidade acima vem dessa precisão.<br><br>Para ver os satélites (GPS, GLONASS, Galileo, BeiDou) e o mapa do céu, use em paralelo um app como o <b>GPSTest</b> (Android). Uma versão instalável deste app, numa próxima etapa, poderá mostrar os satélites aqui mesmo.</p>
-      <div class="row" style="margin-top:14px">${S.watch == null ? '<button class="btn primary" id="gOn">Ligar GPS</button>' : '<button class="btn" id="gOff">Desligar GPS</button>'}</div>`;
+      <div class="label">Diagnóstico do GPS</div>
+      <dl class="kv">
+        <dt>Página segura</dt><dd>${window.isSecureContext ? 'sim (https)' : 'NÃO — o GPS fica bloqueado'}</dd>
+        <dt>Permissão</dt><dd>${{ granted: 'liberada', denied: 'bloqueada', prompt: 'ainda não perguntada' }[S.gpsPerm] || 'desconhecida'}</dd>
+        <dt>Reinícios automáticos</dt><dd>${nf(S.gpsRestarts || 0)}${S.lastRestartReason ? ' (último: ' + esc(S.lastRestartReason) + ')' : ''}</dd>
+        <dt>Leituras descartadas</dt><dd>${nf(S.skipped || 0)} <small>(saltos de rede/Wi-Fi)</small></dd>
+      </dl>
+      <p class="note">Se o GPS não responder: 1) use o <b>Chrome</b> e o link https; 2) deixe a <b>Localização</b> do celular ligada, com <b>Localização precisa</b> / alta precisão; 3) desative a <b>economia de bateria</b> para o Chrome; 4) mantenha a tela ligada com o app aberto (com a tela apagada o navegador pausa o GPS); 5) toque em <b>Reiniciar GPS</b>.</p>
+      <div class="row" style="margin-top:14px">${!S.gpsOn ? '<button class="btn primary" id="gOn">Ligar GPS</button>' : '<button class="btn primary" id="gRe">Reiniciar GPS</button><button class="btn" id="gOff">Desligar GPS</button>'}</div>`;
     const s = $('#sheet');
     if (sheetName === 'gnss') { const sc = s.scrollTop; s.querySelector('.sheet-body').innerHTML = body; s.scrollTop = sc; }
     else openSheet('gnss', 'Satélites e sinal GPS', body, render);
@@ -1581,6 +1663,7 @@ function openGnss() {
     const on = $('#gOn'), off = $('#gOff');
     if (on) on.onclick = () => { startGPS(); render(); };
     if (off) off.onclick = () => { stopGPS(); render(); };
+    const re = $('#gRe'); if (re) re.onclick = () => { S.gpsDenied = false; startGPS(); restartGPS('manual'); toast('GPS reiniciado'); render(); };
   };
   render();
   clearInterval(openGnss._i); openGnss._i = setInterval(() => { if (sheetName === 'gnss') render(); else clearInterval(openGnss._i); }, 2000);
@@ -1662,7 +1745,7 @@ function updateMeasBar() {
   $('#mUndo').onclick = () => { m.pts.pop(); updateMeasBar(); requestDraw(); };
   $('#mClear').onclick = () => { if (!confirmInline($('#mClear'), 'Confirmar')) return; m.pts = []; updateMeasBar(); requestDraw(); };
   $('#mGps').onclick = () => {
-    if (!S.fix) { if (S.watch == null) startGPS(); toast('Sem posição do GPS ainda.'); return; }
+    if (!S.fix) { if (!S.gpsOn) startGPS(); toast('Sem posição do GPS ainda.'); return; }
     m.pts.push([S.fix.lat, S.fix.lon]); updateMeasBar(); requestDraw(); toast('Ponto adicionado na sua posição (± ' + nf(S.fix.acc) + ' m)');
   };
   $('#mSave').onclick = saveMeasure;
@@ -1744,8 +1827,8 @@ async function newPointAt(lat, lon, fix, extra = {}) {
 }
 function newPointAtScreen(x, y) { const ll = s2ll(x, y); if (ll) newPointAt(ll[0], ll[1], null); else toast('Abra um mapa georreferenciado para marcar no mapa.'); }
 $('#btnMark').onclick = () => {
-  if (S.fix) { newPointAt(S.fix.lat, S.fix.lon, S.fix); return; }
-  if (S.watch == null) startGPS();
+  if (S.fix) { if (fixAge() > 30000) toast('Atenção: última posição do GPS tem ' + Math.round(fixAge() / 1000) + ' s.', 4000); newPointAt(S.fix.lat, S.fix.lon, S.fix); return; }
+  if (!S.gpsOn) startGPS();
   toast(S.geo ? 'Sem posição do GPS ainda. Para marcar em outro lugar, toque e segure no mapa.' : 'Aguardando o GPS…', 4000);
 };
 
@@ -1870,8 +1953,8 @@ $('#btnPoints').onclick = openPointsList;
 /* ===================== FOTOS ===================== */
 let photoTarget = null;
 $('#btnPhoto').onclick = () => {
-  if (!S.fix) toast(S.watch == null ? 'Ligando o GPS. A foto será ligada à posição atual assim que houver sinal.' : 'Sem posição do GPS: a foto ficará no centro do mapa, se você não tiver sinal.', 3500);
-  if (S.watch == null) startGPS();
+  if (!S.fix) toast(!S.gpsOn ? 'Ligando o GPS. A foto será ligada à posição atual assim que houver sinal.' : 'Sem posição do GPS: a foto ficará no centro do mapa, se você não tiver sinal.', 3500);
+  if (!S.gpsOn) startGPS();
   photoTarget = null; $('#fileCam').click();
 };
 async function onPhotoFiles(files) {
@@ -2012,7 +2095,7 @@ async function doExport(kind) {
       const zip = await makeZip([{ name: 'doc.kml', data: k }, ...files.map((f) => ({ name: f.name, data: f.data }))]);
       await saveFile(new Blob([zip], { type: 'application/vnd.google-earth.kmz' }), base + '.kmz');
     } else if (kind === 'gpx') {
-      let g = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Mapa GeoPDF de Campo ${APP_VERSION}" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${xml(base)}</name><time>${iso(Date.now())}</time></metadata>\n`;
+      let g = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="${APP_NAME}" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${xml(base)}</name><time>${iso(Date.now())}</time></metadata>\n`;
       for (const p of S.points) g += `<wpt lat="${p.lat}" lon="${p.lon}">${p.alt != null ? `<ele>${p.alt}</ele>` : ''}<time>${iso(p.created)}</time><name>${xml(p.name)}</name>${(p.photoIds || []).length ? `<cmt>${p.photoIds.length} foto(s)</cmt>` : ''}${p.notes ? `<desc>${xml(p.notes)}</desc>` : ''}</wpt>\n`;
       for (const sh of S.shapes) g += `<rte><name>${xml(sh.name)}</name><desc>${xml((sh.type === 'area' ? 'Área: ' : 'Distância: ') + shapeSummary(sh) + (sh.notes ? ' · ' + sh.notes : ''))}</desc>${sh.pts.concat(sh.type === 'area' ? [sh.pts[0]] : []).map((q) => `<rtept lat="${q[0]}" lon="${q[1]}"></rtept>`).join('')}</rte>\n`;
       for (const t of tracks) g += `<trk><name>${xml(t.name)}</name><trkseg>${t.pts.map((q) => `<trkpt lat="${q[0]}" lon="${q[1]}">${q[2] != null ? `<ele>${q[2]}</ele>` : ''}<time>${iso(q[3])}</time></trkpt>`).join('')}</trkseg></trk>\n`;
@@ -2091,7 +2174,7 @@ async function openMaps() {
       <b>Sem internet:</b> depois de aberto uma vez, o mapa, os pontos e as fotos ficam guardados neste aparelho e no navegador. Não limpe os dados do navegador sem exportar antes.<br><br>
       <b>GPS:</b> o navegador só libera a localização em páginas <b>https</b>. Se o GPS não ligar ao abrir o arquivo direto do celular, publique o arquivo num endereço https (por exemplo, GitHub Pages ou Netlify) e abra por lá.
     </div>
-    <p class="hint">${esc(est)} Mapa GeoPDF de Campo · versão ${APP_VERSION}</p>`;
+    <p class="hint">${esc(est)} ${esc(APP_NAME)}</p>`;
   const s = openSheet('maps', 'Mapas', html);
   $('#mOpen').onclick = () => { closeSheet(); $('#filePdf').click(); };
   s.querySelectorAll('.item[data-id]').forEach((el) => (el.onclick = async (e) => {
@@ -2141,6 +2224,12 @@ async function persistStorage() { try { if (navigator.storage && navigator.stora
       }
     } catch (e) { console.warn(e); }
   }
+  // religa o GPS sozinho se a permissão já foi dada (ou se estava ligado na última vez)
+  try {
+    let st = null; if (navigator.permissions) st = (await navigator.permissions.query({ name: 'geolocation' })).state;
+    S.gpsPerm = st;
+    if (!S.gpsOn && (st === 'granted' || (st !== 'denied' && lsGet('gpsOn', false)))) startGPS();
+  } catch {}
   updateGpsUI(); requestDraw();
 })();
 </script>
